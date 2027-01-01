@@ -227,7 +227,7 @@ class SeasonTest(TestCase):
                 before = self.save.read_bytes()
                 card = self.do("card " + kept)
                 self.assertIn("我的这一半。", render(card))
-                self.assertIn("—— GPT-6」", render(card))
+                self.assertIn("—— GPT-6.3Astra（回响）」", render(card))
                 self.assertEqual(card, self.do("card " + kept))
                 self.assertEqual(before, self.save.read_bytes())
                 self.assertNotIn("GPT-6", render(self.do("send " + kept)))
