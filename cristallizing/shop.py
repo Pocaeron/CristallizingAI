@@ -1,0 +1,227 @@
+"""一季营业。无网络、系统时钟或外部模型调用。"""
+
+from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
+
+FACES = (
+    ("实心灰石", "敲了半天，只露出一道短短的白脉。", 45),
+    ("白砂糖", "小晶簇密密挤着，像刚撒上去的糖。", 220),
+    ("雨过天青", "浅蓝空腔里有一团没化开的雾。", 580),
+    ("夜航", "赭色外壳下，墨蓝洞底浮出细如指纹的白环。", 1380),
+    ("双月", "两片裂面各托着一枚乳白小球，恰好能合回去。", 2750),
+    ("潮声剧场", "向光举起，层层半透明阶梯一直通到一弯银色水线。", 6600),
+)
+SOURCES = {"market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+
+
+def new_game(seed, scenario):
+    g = dict(version=1, revision=0, seed=seed, scenario=scenario, season="秋",
+             phase="shop", day=1, cash=0, ledger=[], receipts={}, notes=[],
+             journal=[], stones={}, pending=None, trip=None, camera="店内")
+    if scenario == "letter":
+        start_letter(g)
+    else:
+        post(g, 3000, "开店本金")
+        g["notes"].append("门铃响了。摊主把三枚结核搁在柜台上。Finn 在门外等船票钱。")
+    return g
+
+
+def lot(g, key, source):
+    rng = draw(g, "stone", key)
+    grade = rng.choices(range(6), weights={
+        "market": (31, 34, 25, 9, 1, 0), "shore": (8, 17, 35, 32, 8, 0),
+        "inlet": (0, 0, 15, 40, 45, 0), "chorus": (0, 0, 0, 0, 0, 1)
+    }[source])[0]
+    hue = rng.choice(["金褐", "暗红", "炭黑", "灰白"])
+    sound = "空响" if rng.random() < (0.22 if grade == 0 else 0.72) else "闷响"
+    rim = rng.choice(["锯齿边", "薄皮", "石英细脉"])
+    return dict(source=source, grade=grade, skin=f"{hue} · {rim} · {sound}",
+                price=rng.choice([130, 180, 240]), state="raw", checked=False)
+
+
+def market(g):
+    week = (g["day"] - 1) // 7
+    keys = [f"G{n}" for n in range(week * 3 + 1, week * 3 + 4)]
+    return {k: lot(g, k, "market") for k in keys if k not in g["stones"]}
+
+
+def quote(g, s):
+    # 同一周卖得越多，下一件折让越大。报价在成交前可见。
+    start = (g["day"] - 1) // 7 * 7 + 1
+    sold = sum(1 for day, _, desc in g["ledger"] if day >= start and desc.startswith("成交 "))
+    value = 110 if s["state"] == "raw" else FACES[s["grade"]][2]
+    return value * max(50, 100 - sold * 15) // 100
+
+
+def item(g, k):
+    s = g["stones"][k]
+    face, detail, _ = FACES[s["grade"]]
+    row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
+    if s["state"] not in ("raw", "sealed_sale"):
+        row.update(name=face, detail=detail)
+        if s["state"] == "open" and g["phase"] in ("shop", "closing"):
+            row["offer"] = quote(g, s)
+    elif s["checked"]:
+        row["Iris"] = ("见到连续色带，值得一开。" if s["hint"] else "没看见色带，我会压低出价。")
+    if s["state"] == "raw" and g["phase"] in ("shop", "closing"):
+        row["offer"] = quote(g, s)
+    return row
+
+
+def actions(g):
+    if g["phase"] == "end":
+        return []
+    if g["pending"] == "E18":
+        sales = ["", " --sell B17.left", " --sell B17.pair --unlock"]
+        return [f"resolve E18 --choice {choice}{sale}" for choice in "ABC"
+                for sale in sales if sale or choice != "C"]
+    if g["phase"] == "spring":
+        return ["epilogue"]
+    if g["pending"] == "tide":
+        return ["resolve tide --choice A"] + (["resolve tide --choice B"] if g["cash"] >= 650 else [])
+    cmds = ["advance --days 1"]
+    if g["phase"] == "return":
+        return cmds + ["advance --days 3"]
+    cash = g["cash"]
+    cmds.append("work")
+    if not g["trip"] and cash >= 1100 and g["day"] <= 25:
+        cmds.append("dispatch")
+    cmds += ["buy " + k for k, s in market(g).items() if cash >= s["price"]]
+    for k, s in g["stones"].items():
+        if s["state"] == "raw":
+            cmds.append("sell " + k)
+            if cash >= 40 and not s["checked"]:
+                cmds.append("inspect " + k)
+            if cash >= 20:
+                cmds.append("open " + k)
+        elif s["state"] == "open":
+            cmds.extend(["sell " + k, "keep " + k])
+        elif s["state"] == "kept":
+            cmds.append("release " + k + " --unlock")
+    if g["phase"] == "closing":
+        return ["close"] + [c for c in cmds if c.startswith(("keep ", "release ", "sell "))]
+    return cmds
+
+
+def view(g):
+    data = {k: g[k] for k in ("season", "day", "phase", "revision", "cash", "pending",
+                              "camera", "notes")}
+    if g["scenario"] == "letter":
+        data["B17"] = g["pair"]
+    else:
+        data["stock"] = [item(g, k) for k, s in g["stones"].items() if s["state"] not in ("sold", "sealed_sale")]
+        data["journal"] = g["journal"]
+        if g["phase"] == "shop":
+            data["rent_day"] = ((g["day"] - 1) // 7 + 1) * 7
+            data["market"] = {k: [s["price"], s["skin"]] for k, s in market(g).items()}
+            if g["trip"]:
+                data["return_day"] = g["trip"]["launch"] + 3
+    if g["phase"] == "shop":
+        data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -1100}
+    data["actions"] = actions(g)
+    return data
+
+
+def close(g):
+    g["phase"] = "end"
+    kept = sum(s["state"] == "kept" for s in g["stones"].values())
+    g["notes"].append(f"秋季打烊。结余 {g['cash']}，私人藏品 {kept} 件。用 card 编号重看标本。")
+
+
+def day_passes(g):
+    if g["scenario"] == "letter":
+        letter_day(g)
+        return
+    if g["day"] % 7 == 0:
+        post(g, -240, "周租")
+        g["notes"].append("扣除周租 240。")
+        if g["cash"] < 0:
+            g["notes"].append("已欠租。可接 work 整理旧标本，或卖出已开石料。")
+    if g["day"] == 28:
+        if any(s["state"] in ("raw", "open") for s in g["stones"].values()):
+            g["phase"] = "closing"
+            g["notes"].append("秋季最后一次结账。可以卖出或留下存货，输入 close 打烊。")
+        else:
+            close(g)
+        return
+    g["day"] += 1
+    if g["trip"] and g["day"] == g["trip"]["launch"] + 3:
+        source = land(g)
+        if source:
+            key = "F" + str(g["day"])
+            g["stones"][key] = lot(g, key, source)
+            g["notes"].append(f"{key} 已入库，等待开石。")
+    check_camp(g)
+
+
+def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1):
+    """在调用者提供的工作副本上执行。失败由调用者丢弃副本。"""
+    require(g["phase"] != "end", "这局已结束。用另一个 --save 开新局。")
+    if cmd == "resolve":
+        require(key and key == g["pending"], "待决事件编号不符。")
+        if key == "E18":
+            letter_reply(g, choice, sale, unlock, observe)
+        else:
+            require(not (sale or unlock or observe), "潮沟没有这些交易选项。")
+            require(choice in ("A", "B"), "潮沟只能选 A 或 B。")
+            if choice == "B":
+                require(g["cash"] >= 650, "租艇费不足。")
+                post(g, -650, "租艇")
+            g["trip"]["route"] = choice
+            g["pending"] = None
+            g["notes"].append(f"已回电 {choice}。明天回船。")
+        return
+    require(not g["pending"], "请先回复电报。")
+    require(not (sale or choice or observe), "仅 resolve 接受回电选项。")
+    if cmd == "advance":
+        require(g["phase"] != "closing", "请先结清最后一批货或用 close 打烊。")
+        require(not key and not unlock and 1 <= days <= 28, "推进范围为 1 至 28 天。")
+        require(g["phase"] != "spring", "请用 epilogue 取回相机。")
+        for _ in range(days):
+            was_away = bool(g["trip"])
+            day_passes(g)
+            if (g["phase"] in ("end", "spring", "closing") or g["pending"]
+                    or (was_away and not g["trip"]) or g["cash"] < 0):
+                break
+        return
+    name = cmd + (" " + key if key else "") + (" --unlock" if unlock else "")
+    require(name in actions(g), "当前不能这样操作，请看 actions。私人藏品须先 release 编号 --unlock。")
+    if cmd == "close":
+        close(g)
+        return
+    if cmd == "epilogue":
+        letter_day(g)
+        return
+    if cmd == "work":
+        post(g, 120, "整理旧标本")
+        g["notes"].append("给旧标本补好标签，收到 120 点。")
+    elif cmd == "dispatch":
+        post(g, -1100, "Finn 与 Hazel 三日短约含往返")
+        g.update(camera="随队", trip=dict(launch=g["day"], route=None))
+        g["notes"].append("Finn 和 Hazel 启程。你可以继续经营。")
+    elif cmd == "buy":
+        s = market(g)[key]
+        post(g, -s["price"], "买入 " + key)
+        g["stones"][key] = s
+        g["notes"].append(f"{key} 已收货。可请 Iris 鉴定，或直接开石。")
+    else:
+        s = g["stones"][key]
+        if cmd == "inspect":
+            post(g, -40, "Iris 鉴定 " + key)
+            probable = s["grade"] >= 2
+            s.update(checked=True, hint=probable == (draw(g, "iris", key).random() < .85))
+            g["notes"].append("Iris · " + item(g, key)["Iris"])
+        elif cmd == "open":
+            post(g, -20, "开石 " + key)
+            s["state"] = "open"
+            g["notes"].append(f"{key} · " + "　".join(FACES[s["grade"]][:2]))
+        else:
+            if cmd == "sell":
+                price = quote(g, s)
+                post(g, price, "成交 " + key)
+                s["state"] = "sealed_sale" if s["state"] == "raw" else "sold"
+                g["notes"].append(f"{key} 成交，收到 {price} 点。")
+            else:
+                s["state"] = "kept" if cmd == "keep" else "open"
+                g["notes"].append(f"{key} 已" + ("锁进抽屉。" if cmd == "keep" else "放回柜台。"))
+            return
+    day_passes(g)

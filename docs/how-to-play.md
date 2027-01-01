@@ -1,0 +1,58 @@
+# 店主手册 · 第一季
+
+用 Python 3.11+ 在仓库根目录运行。所有动作只改变本地存档。没有后台计时，也不需要模型 API。下文每条子命令前都要加上 `python3 -m cristallizing`。
+
+## 第一块石头
+
+```sh
+python3 -m cristallizing new --save first.save.json
+python3 -m cristallizing buy G1 --save first.save.json
+python3 -m cristallizing inspect G1 --save first.save.json
+python3 -m cristallizing open G1 --save first.save.json
+python3 -m cristallizing card G1 --save first.save.json
+```
+
+这几步仅示范语法。可跳过鉴定，也可在开石前原封卖掉。每一步看输出中的「可选」，再决定接下来做什么。查看已有存档请用 `status`。
+
+## 营业规则
+
+起始 3,000 点。每周三枚新货，第 7、14、21、28 天工作结束后各收 240 点租金。集市每周换货，同周卖得越多，后面的报价越低。负余额记欠租，可继续接活。最后一天有待处理存货时会停在结账阶段，卖完或留好后用 `close` 打烊。
+
+| 子命令示例 | 费用与时间 | 发生什么 |
+| --- | --- | --- |
+| `status`、`actions`、`ledger` | 免费 | 看全店、可执行动作或流水 |
+| `buy G1` | 按标价，1 天 | 买下本周一枚结核，内部已经固定 |
+| `inspect G1` | 40 点，1 天 | 请 Iris 看一次。她可能看走眼 |
+| `open G1` | 20 点，1 天 | 敲开，露出裂面。无法还原 |
+| `sell G1` | 不耗天数 | 以当前报价成交。原封卖出的石头无法再查内部 |
+| `keep G1`、`release G1 --unlock` | 不耗天数 | 已开标本进私人抽屉，或明确解锁回柜台 |
+| `card G1` | 免费 | 输出文字标本卡，已开后售出的也能查 |
+| `work` | 收入 120 点，1 天 | 整理旧标本，不限次数 |
+| `dispatch` | 1,100 点，1 天 | 签下 Finn 和 Hazel 的三天短约。第 25 天是最后出发日 |
+| `resolve tide --choice A` | 原定费用已付 | 按电报选项回信。选 B 需再付 650 点 |
+| `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
+
+短约占用相机。队伍在外期间照常经营，日历共用。新货进店后不会自动开石或出售。营业季和下面的短篇各有独立剧情，互不继承。
+
+## 独立短篇 · 返航前的三天
+
+```sh
+python3 -m cristallizing new --scenario letter --save letter.save.json
+```
+
+在输出里选一条 `resolve E18` 命令回电。卖整对须显式加 `--unlock`。选 C 还可以加 `--observe scale` 或 `--observe tide` 指定观测方式。回复之后运行下面的命令。
+
+```sh
+python3 -m cristallizing advance --days 3 --save letter.save.json
+```
+
+想逐日查账就每次推进一天。若留下了相机，用 `epilogue --save letter.save.json` 查看明春尾声。无需主持人。若想自由写观察指令、寄语与展签，请试[纸面版](../play/blue-snail.md)。
+
+## 换环境和写脚本
+
+- 默认档在 `.cristallizing/shop.save.json`。使用自定路径后，每次都带同一 `--save`。退出前把存档文件带走，尤其是在临时执行环境。迁移到同版代码后用 `status --save 文件路径` 读取。只加载可信存档。
+- `new` 拒绝覆盖。每次有效变动先保存上一版为同名加 `.bak`。要恢复时，复制备份到一个新路径，再指定新路径。中断后若留有 `.lock` 空目录，先确认写入进程已退出。
+- `new --seed 任意字符串` 可供多人复盘。请用相同版本的游戏与 Python。默认种子随机。已知结果和后续线索能从本地文件推断，请自愿盲玩。
+- 命令加 `--json` 可读结构化结果。失败时返回非零退出码，错误写入标准错误。脚本应在失败时停下。用 `status --json` 的 `revision` 配合 `--revision 版本号` 防止误操作旧局面。
+- 写操作可附 `--request-id 唯一编号`。重复的同一请求返回首次收据，可能与当前状态不同。请求号不可换动作复用。开局与只读操作不接受请求号。
+- 运行 `python3 -m unittest -v` 可检查两个剧本。首版只有一季，员工采用按次短约。跨年经营、自由命名、全球航线与可分享的图像卡片仍在设计中。

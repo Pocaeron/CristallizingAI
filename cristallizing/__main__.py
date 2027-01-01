@@ -1,0 +1,175 @@
+"""python -m cristallizing --help"""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+
+from .field import require
+from .shop import act, actions, item, new_game, view
+
+READS = ("status", "actions", "ledger", "card")
+WRITES = ("buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
+          "advance", "resolve", "epilogue", "close")
+
+
+def parser():
+    p = argparse.ArgumentParser(description="奇珍事务所 · 输入 status 看柜台，actions 看可用命令。")
+    p.add_argument("command", choices=("new",) + READS + WRITES)
+    p.add_argument("target", nargs="?", help="标本或电报编号")
+    p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
+    p.add_argument("--json", action="store_true", help="输出机器可读的结果")
+    p.add_argument("--seed", help="new 的世界种子，默认随机")
+    p.add_argument("--scenario", choices=["shop", "letter"], help="new 可选一季营业或雾湾岛回电")
+    p.add_argument("--days", type=int, help="advance 最多推进天数")
+    p.add_argument("--choice", choices=["A", "B", "C"])
+    p.add_argument("--sell", choices=["B17.left", "B17.pair"])
+    p.add_argument("--unlock", action="store_true")
+    p.add_argument("--observe", choices=["scale", "tide"], help="标尺或潮位记录")
+    p.add_argument("--revision", type=int, help="仅在版本匹配时执行变更")
+    p.add_argument("--request-id", help="重复请求按首次执行的收据返回")
+    return p
+
+
+@contextmanager
+def writer(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_name(path.name + ".lock")
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise ValueError(f"存档正忙。若进程异常退出，请确认无人写入后清理空锁目录 {lock}。") from None
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+def atomic(path, text):
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        validate(json.loads(Path(tmp).read_text(encoding="utf-8")))
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def validate(g):
+    require(isinstance(g, dict) and g.get("version") == 1, "未知存档格式。")
+    require(g["scenario"] in ("shop", "letter") and 1 <= g["day"] <= 28, "存档日期或剧本错误。")
+    require(sum(row[1] for row in g["ledger"]) == g["cash"], "账本与余额不一致。")
+    require(isinstance(g["receipts"], dict) and isinstance(g["notes"], list), "存档缺少有效记录。")
+    for s in g["stones"].values():
+        require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] <= 5,
+                "标本状态有误。")
+    return g
+
+
+def read(g, cmd, key):
+    if cmd == "ledger":
+        return {"ledger": g["ledger"], "cash": g["cash"]}
+    if cmd == "actions":
+        return {"actions": actions(g)}
+    if cmd == "card":
+        require(key in g["stones"] and g["stones"][key]["state"] not in ("raw", "sealed_sale"), "只可查看已开标本。")
+        s = item(g, key)
+        return {"card": f"奇珍事务所  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}"}
+    return view(g)
+
+
+def run(args):
+    cmd, key, path = args.command, args.target, args.save
+    require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve")),
+            "请检查命令是否需要标本或事件编号。")
+    require(cmd == "new" or (args.seed is None and args.scenario is None), "种子和剧本只用于 new。")
+    require(cmd == "advance" or args.days is None, "只有 advance 接受 --days。")
+    require(cmd == "resolve" or not (args.choice or args.sell or args.observe), "回电参数仅供 resolve 使用。")
+    require(not args.unlock or cmd in ("resolve", "release"), "请检查解锁命令。")
+    require(cmd in WRITES or (args.request_id is None and args.revision is None), "只对局内变更使用版本或请求号。")
+    if cmd in READS:
+        return read(validate(json.loads(path.read_text(encoding="utf-8"))), cmd, key)
+    with writer(path):
+        if cmd == "new":
+            require(not path.exists(), "已有存档。请用 --save 另选新路径。")
+            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "shop")
+            result = view(g)
+        else:
+            previous = path.read_text(encoding="utf-8")
+            g = validate(json.loads(previous))
+            opts = dict(choice=args.choice, sale=args.sell, unlock=args.unlock,
+                        observe=args.observe, days=args.days if args.days is not None else 1)
+            signature = [cmd, key, opts]
+            token = args.request_id
+            if token is not None:
+                require(0 < len(token) <= 128, "请求号长度须为 1 至 128。")
+                if token in g["receipts"]:
+                    old, result = g["receipts"][token]
+                    require(old == signature, "同一请求号不能换动作。")
+                    return result
+            require(args.revision is None or args.revision == g["revision"], "存档已更新。请读取 status。")
+            g["notes"] = []
+            act(g, cmd, key, **opts)
+            g["revision"] += 1
+            result = view(g)
+            if token:
+                g["receipts"][token] = [signature, result]
+            atomic(path.with_name(path.name + ".bak"), previous)
+        atomic(path, json.dumps(g, ensure_ascii=False, indent=2))
+        return result
+
+
+def render(data):
+    if "card" in data:
+        return data["card"]
+    if "ledger" in data:
+        return "\n".join([f"{d:02} 日  {n:+6}  {r}" for d, n, r in data["ledger"]]
+                         + [f"结余 {data['cash']} 点"])
+    lines = []
+    if "day" in data:
+        lines.append(f"奇珍事务所  /  {data['season']} {data['day']} 日  ·  {data['cash']} 点  ·  v{data['revision']}")
+        lines += data["notes"]
+        if "B17" in data:
+            lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
+        if "market" in data:
+            lines.append(f"租金 240 于 {data['rent_day']} 日收取  ·  相机 / {data['camera']}")
+            lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  出海 −1100")
+            if "return_day" in data:
+                lines.append(f"预计 {data['return_day']} 日回船")
+            for key, (price, skin) in data["market"].items():
+                lines.append(f"集市  {key}  {price} 点  {skin}")
+        for s in data.get("stock", []):
+            label = s.get("name", s["skin"])
+            extra = s.get("Iris", "")
+            if "offer" in s:
+                extra += f"  报价 {s['offer']}"
+            lines.append(f"店内  {s['id']}  {label}  {s['state']}  {extra}".rstrip())
+        lines += data.get("journal", [])
+    if data["actions"]:
+        lines.append("可选  " + "  /  ".join(data["actions"]))
+    else:
+        lines.append("已打烊。仍可查看 status、ledger 和已开标本的 card。")
+    return "\n".join(lines)
+
+
+def main():
+    args = parser().parse_args()
+    try:
+        data = run(args)
+    except (ValueError, OSError, KeyError, IndexError, TypeError) as exc:
+        msg = "尚无存档，请先 new 并检查 --save 路径。" if isinstance(exc, FileNotFoundError) else str(exc)
+        print(json.dumps({"error": msg}, ensure_ascii=False) if args.json else msg, file=sys.stderr)
+        return 2
+    print(json.dumps(data, ensure_ascii=False) if args.json else render(data))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
