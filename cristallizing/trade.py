@@ -1,21 +1,75 @@
 """柜台、委托、工坊和雇员。顾客与加工使用独立随机流，读菜单不消耗机会。"""
 
-from .field import draw, post, require
+from .field import draw, last_day, local, post, require, stamp
 
 STYLES = {"natural": "天然裂面", "polish": "磨边", "ball": "球体", "wand": "权杖"}
 FEES = {"polish": 35, "ball": 95, "wand": 70}
 STAFF = {"Iris": 90, "Vivian": 160}
 PATRONS = ("June", "Arlo", "Mira", "Leon", "Nina", "Theo")
+GONE = "你写在卡背面的那句话，也跟着走了。"
+IRIS = {
+    True: {"锯齿边": "锯齿缝里露着一线色带，没断。值得一开。",
+           "薄皮": "皮薄，对着灯能透出一圈色带。值得一开。",
+           "石英细脉": "细脉一路通到里头，色带是连着的。值得一开。"},
+    False: {"锯齿边": "缝里灰扑扑的，没见色带。我会压低出价。",
+            "薄皮": "皮是薄，灯下一片死白。我会压低出价。",
+            "石英细脉": "细脉走到一半就断了。我会压低出价。"},
+    None: {"锯齿边": "缝太窄，灯照不进去。这块我拿不准。",
+           "薄皮": "皮上有层水锈，挡着看不清。这块我拿不准。",
+           "石英细脉": "细脉拐了个弯就看不见了。这块我拿不准。"},
+}
+UNSURE = .25
+# 六位客人各有一条线。来意随光顾次数往下走，成交后的那句话每人每次只说一回。
+PEOPLE = {
+    "Leon": dict(
+        why=("替自家钟表铺的橱窗挑的", "说橱窗里那块被人问了三回价", "说这回是给自己的"),
+        visits=("他把石头举到耳边听了听，像在听一只停了的表。",
+                "Leon 说上回那块摆进橱窗以后，来修表的人多了，修完都要问一句石头卖不卖。",
+                "他这次没还价。临走把你柜台上慢了四分钟的座钟拨准了。",
+                "Leon 进门先看钟。还准。他点点头，才去看石头。")),
+    "Nina": dict(
+        why=("给班上的自然课用", "说上一块被孩子们摸得发亮", "说有个学生想知道石头里面为什么是空的"),
+        visits=("她问能不能开张收据，抬头写「四年二班」。",
+                "Nina 带来一沓画。二十几张蜡笔画的都是上回那块石头，颜色没有两张一样。",
+                "她说总坐最后一排的那个孩子，这学期头一回举手，问的是晶洞。",
+                "Nina 把一张画留在柜台上。画的是这家店，招牌上的字写错了一个。")),
+    "Theo": dict(
+        why=("说船舱里缺个压海图的", "说上回那块过了赤道都没裂", "替船上的厨子带一块"),
+        visits=("他掂了掂分量，说压海图正好。",
+                "Theo 晒黑了一圈。他说上回那块现在压着一张航线图，图上的旧港被咖啡杯盖住了。",
+                "他说夜里值班拿手电照它，能照出一小片不晃的海。",
+                "Theo 在柜台上留了一枚外国硬币，说不是钱，是压舱的。")),
+    "Mira": dict(
+        why=("说候诊室的墙太白了", "说候诊的人现在不看手机，看石头", "说治疗椅正上方也得放一块"),
+        visits=("她用两根手指捏着石头看，像在看一张片子。",
+                "Mira 说有位老先生每次都坐在石头对面。上礼拜他其实没约诊。",
+                "她说孩子们张着嘴的时候只能盯着天花板，总得有点东西可看。",
+                "Mira 留下一把新牙刷，说是给看店的。你不太确定她指的是谁。")),
+    "Arlo": dict(
+        why=("要放进新搬的空书房", "说书房里现在有一块石头和一把椅子", "想凑一对书挡"),
+        visits=("他说新家什么都还没有，先买块石头镇一镇。",
+                "Arlo 说书架到了。上回那块放在最上层，够不着，每天抬头看一眼。",
+                "他这回带了卷尺，量了石头，又量了一本很厚的书。",
+                "Arlo 说书房满了。他问你这儿收不收书。")),
+    "June": dict(
+        why=("说要摆在钢琴上", "说钢琴上那块该有个伴", "说是输了一个赌"),
+        visits=("她摘了手套才肯碰石头，指甲剪得很短。",
+                "June 说弹到低音的时候，钢琴上那块石头会跟着嗡一声。调音师找了一下午，没找出毛病。",
+                "她说那个赌是跟老伴打的，赌这家店开不过一季。她很高兴自己输了。",
+                "June 在门口站了一会儿，哼完两小节才推门进来。")),
+}
 COMMANDS = ("accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire", "scout")
 
 
 def note(g, text):
     g["notes"].append(text)
-    g.setdefault("shop_events", []).append(f"秋 {g['day']} 日 · {text}")
+    g.setdefault("shop_events", []).append(f"{stamp(g['day'])} 日 · {text}")
 
 
 def value(s, faces):
-    return s["finish"]["value"] if "finish" in s else faces[s["grade"]][2]
+    whole = s["finish"]["value"] if "finish" in s else faces[s["grade"]][2]
+    # 拆开的一半只值整对的三分之一。合在一起才是那个价。
+    return whole // 3 if "half" in s else whole
 
 
 def style(s):
@@ -27,8 +81,16 @@ def active(g, name):
 
 
 def opinion(g, k, s):
-    # 同一标本，进货前后只能得到同一判断。
+    # 同一标本，进货前后只能得到同一判断。四块里有一块她不肯下结论。
+    if draw(g, "iris-unsure", k).random() < UNSURE:
+        return None
     return (s["grade"] >= 2) == (draw(g, "iris", k).random() < .85)
+
+
+def iris_says(skin, hint):
+    parts = skin.split(" · ")
+    lines = IRIS[hint if hint is None else bool(hint)]
+    return lines.get(parts[1] if len(parts) == 3 else "", lines["锯齿边"])
 
 
 def screened(g, k):
@@ -52,7 +114,8 @@ def offers(g):
         code = f"W{week}{tag}"
         orders[code] = dict(name=name, style=shape, due=week * 7,
                             premium=premium + min(2, repeat) * 30, cap=cap,
-                            risk=max(5, risk - repeat * 5), previous=repeat)
+                            risk=max(5, risk - repeat * 5), previous=repeat,
+                            why=PEOPLE[name]["why"][min(repeat, 2)])
     # 接下委托后，即使当晚同一个人又买了别的，原报价仍按签约时算。
     contract = current(g)
     if contract:
@@ -77,11 +140,16 @@ def payout(s, order, faces):
 def record_sale(g, k, price, name):
     s = g["stones"][k]
     s.pop("ask", None)
-    s["state"] = "sold"
+    s.update(state="sold", sold_for=price, buyer=name)
     post(g, price, "成交 " + k)
     buyers = g.setdefault("patrons", {})
     buyers[name] = buyers.get(name, 0) + 1
     note(g, f"{name} 带走了 {k}，付了 {price} 点。")
+    visits = PEOPLE[name]["visits"]
+    if buyers[name] <= len(visits):
+        note(g, visits[buyers[name] - 1])
+    if s.get("words"):
+        note(g, GONE)
 
 
 def deliver(g, k, s, faces):
@@ -118,7 +186,8 @@ def prospects(g, k, method):
 def workshop(g, k, faces):
     s = g["stones"].get(k)
     require(g["scenario"] == "shop" and s and "price" in s and s["state"] == "open"
-            and "finish" not in s and not s.get("ask"), "只可试算未挂牌、未加工的普通柜台标本。")
+            and "finish" not in s and not s.get("ask") and "half" not in s,
+            "只可试算未挂牌、未加工、没拆开的普通柜台标本。")
     return dict(stone=k, base=value(s, faces), cuts={m: prospects(g, k, m) for m in FEES})
 
 
@@ -144,22 +213,24 @@ def act(g, cmd, k, faces, market, *, method=None, price=None, season=False):
         require(not current(g) and k in offers(g), "本周只能接一单。请看 board。")
         order = offers(g)[k]
         g.setdefault("orders", {})[str(order["due"] // 7)] = dict(id=k, state="接单", terms=order)
-        note(g, f"接下 {order['name']} 的 {k}。{order['due']} 日结束前交货，逾期赔 80。")
+        note(g, f"接下 {order['name']} 的 {k}。{local(order['due'])} 日结束前交货，逾期赔 80。")
     elif cmd == "hire":
         require(k in STAFF and not active(g, k), "请检查雇员姓名或在岗日期。")
-        require(not season or g["day"] <= 7, "季约只在首周签订。")
+        require(not season or local(g["day"]) <= 7, "季约只在每季首周签订。")
         cost = STAFF[k] * (3 if season else 1)
         require(g["cash"] >= cost, "合约费用不足。")
-        last = 28 if season else min(28, g["day"] + 6)
+        end = last_day(g["day"])
+        last = end if season else min(end, g["day"] + 6)
         post(g, -cost, k + (" 季约" if season else " 驻店"))
         g.setdefault("staff", {})[k] = last
-        note(g, f"{k} 驻店到 {last} 日，季末截约，不自动续费。")
+        note(g, f"{k} 签了季约，驻店到 28 日。" if season
+             else f"{k} 驻店到 {local(last)} 日，到期不自动续约。")
     elif cmd == "scout":
         require(k in market and not screened(g, k) and g["cash"] >= 40,
                 "请选尚未看过的集市原石，预留 40 点。")
         post(g, -40, "Iris 看货 " + k)
         g.setdefault("scouted", []).append(k)
-        note(g, f"Iris 敲了敲 {k}。" + ("值得一开。" if opinion(g, k, market[k]) else "我会压低出价。"))
+        note(g, f"Iris 敲了敲 {k}。" + iris_says(market[k]["skin"], opinion(g, k, market[k])))
     else:
         s = g["stones"].get(k)
         require(s, "店里没有这件标本。")
@@ -212,7 +283,7 @@ def evening(g, faces):
                 break
         else:
             note(g, f"{visitors} 人问过 {k}，{visitor} 最高愿出 {best}，今晚没卖掉。")
-            if day == 28:
+            if day == last_day(day):
                 s.pop("ask")
                 note(g, f"{k} 季末撤牌。")
         break
@@ -236,7 +307,7 @@ def summary(g):
     for k, s in g["stones"].items():
         if s.get("ask"):
             lines.append(f"挂牌 {k} · {s['ask']} 点")
-    staff = [f"{n} 至 {d} 日" for n, d in g.get("staff", {}).items() if active(g, n)]
+    staff = [f"{n} 至 {local(d)} 日" for n, d in g.get("staff", {}).items() if active(g, n)]
     if staff:
         lines.append("驻店 · " + " / ".join(staff))
     if g.get("orders"):
@@ -269,7 +340,7 @@ def board(g, faces, market):
     for name, fee in STAFF.items():
         if g["cash"] >= fee and not active(g, name):
             cmds.append("hire " + name)
-            if g["day"] <= 7 and g["cash"] >= fee * 3:
+            if local(g["day"]) <= 7 and g["cash"] >= fee * 3:
                 cmds.append("hire " + name + " --season")
     if g["cash"] >= 40:
         cmds += ["scout " + k for k in market if not screened(g, k)]
@@ -285,7 +356,7 @@ def board(g, faces, market):
         if s["state"] == "open":
             if s.get("ask"):
                 cmds.append("unlist " + k)
-            elif "price" in s and "finish" not in s:
+            elif "price" in s and "finish" not in s and "half" not in s:
                 cmds.append("workshop " + k)
             if not listed or s.get("ask"):
                 cmds.append(f"list {k} --price {value(s, faces)}")
@@ -305,12 +376,13 @@ def render(panel):
         lines.append("每周限接一单。逾期赔 80，买家反悔则石头退回，双方免赔。只收普通标本。")
     for code, o in panel["offers"].items():
         shape = STYLES[o["style"]] + ("（灰石除外）" if o["style"] == "natural" else "（须完好）")
-        lines.append(f"{code} · {o['name']} 要{shape} · 基价加 {o['premium']}，最高 {o['cap']} · "
-                     f"{o['due']} 日结束前交付 · 反悔率 {o['risk']}%")
+        why = "，" + o["why"] if o.get("why") else ""
+        lines.append(f"{code} · {o['name']} 要{shape}{why} · 基价加 {o['premium']}，最高 {o['cap']} · "
+                     f"{local(o['due'])} 日结束前交付 · 反悔率 {o['risk']}%")
         lines += [f"  {k} 可交付 {v} 点" for k, v in o["matches"].items()]
     if panel["trading"]:
-        lines += ["Iris 单件看货 40 / 驻店 90 · Vivian 多带一位客人 160 · 预付 7 天，最晚到 28 日。首周加 --season 签到季末，收三周费用。",
-                  "挂牌价可改，晚间达到标价自动出售。展柜只展私藏，多吸引一位客人。"]
+        lines += ["雇人 · Iris 看货单件 40，驻店一周 90 · Vivian 驻店一周 160，每晚多带一位客人。预付，最晚到 28 日。首周加 --season 可签到季末，收三周的钱。",
+                  "寄售 · 挂牌价随时可改，夜里有人肯出这个价就成交。展柜只摆私藏，每晚多引来一位客人。"]
     if panel["commands"]:
         lines.append("可选  " + "  /  ".join(panel["commands"]))
     return "\n".join(lines)

@@ -1,6 +1,6 @@
 """尼罗河夜航。石码、秤法和店主的故事均为游戏虚构。"""
 
-from .field import draw, require
+from .field import draw, pause, require, stamp, term
 from .themes import heading
 
 SITE = "埃及 · 尼罗河西岸"
@@ -44,9 +44,9 @@ def prompt(g):
     index = len(scale["moves"])
     name, weight = WEIGHTS[index]
     g["pending"] = SCALES[index]
-    remaining = "、".join(f"{label} {w}" for label, w in WEIGHTS[index:])
+    remaining = "、".join(f"{label} {w} 格" for label, w in WEIGHTS[index:])
     g["notes"] += [
-        f"秤况 · {tilt(scale['delta'])}。余下石码依次为{remaining}格。目标是两盘齐平。",
+        f"秤况 · {tilt(scale['delta'])}。余下石码依次为{remaining}。目标是两盘齐平。",
         f"这枚{name}重 {weight} 格。A 加在左盘　B 加在右盘　C 留在桌上。用过的石码本轮不能再动。",
     ]
 
@@ -60,10 +60,11 @@ def award(g, offset, index, line):
         "第十二时。圣甲虫推着太阳越过船头。店外，Finn 正踮着脚把招牌翻到营业的那面。",
         f"{RELICS[index][0]} 已锁进私人抽屉。用 card E1 看标本，papyrus 读旅记。",
     ]
-    g["journal"].append(f"秋 {g['day']} · 尼罗河夜航 · {RELICS[index][0]} · E1")
+    g["journal"].append(f"{stamp(g['day'])} · 尼罗河夜航 · {RELICS[index][0]} · E1")
     g["night_log"] = dict(day=g["day"], ending=line, readings=g["scale"]["readings"])
     del g["scale"]
     g["pending"] = None
+    pause(g, "story")
 
 
 def drift(g, offset):
@@ -141,12 +142,12 @@ def reply(g, c, offset):
 def papyrus(g, faces):
     """只为有记录的旅程落笔。既不计算进度，也不要求持有奖品。"""
     require(g["scenario"] == "shop", "纸莎草旅记只记录营业季。")
-    lines = ["旧港矿石店 · 纸莎草旅记", "开店第一天，摊主把三枚没敲开的石头搁在柜台上。"]
+    lines = [g.get("name", "奇珍事务所") + " · 纸莎草旅记", "开店第一天，摊主把三枚没敲开的石头搁在柜台上。"]
     stones = g["stones"]
 
     def specimen(key):
         stone = stones[key]
-        where = {"kept": "仍在抽屉里", "open": "摆在柜台上", "sold": "已随客人远行"}
+        where = {"kept": "仍在抽屉里", "open": "摆在柜台上", "sold": "已随客人远行", "sent": "已经寄给门外的人"}
         return f"「{faces[stone['grade']][0]}」{where[stone['state']]}。"
 
     if "M1" in stones:
@@ -172,8 +173,24 @@ def papyrus(g, faces):
     if "night_log" in g:
         log = g["night_log"]
         lines.append(heading("E1"))
-        lines += [f"尼罗河 · 秋 {log['day']} 日。秤上记着{'，再称时'.join(log['readings'])}。",
+        lines += [f"尼罗河 · {stamp(log['day'])} 日。秤上记着{'，再称时'.join(log['readings'])}。",
                   log["ending"] + specimen("E1")]
+    for key, stone in stones.items():
+        if "words" in stone:
+            where = {"kept": "抽屉里", "open": "柜台上", "sold": "客人手里", "sent": "收件人手里"}[stone["state"]]
+            lines.append(f"店主的字 · 「{stone['words']}」写在 {key}「{faces[stone['grade']][0]}」的卡背面，如今在{where}。")
+    for key, stone in stones.items():
+        if stone["state"] == "sent":
+            lines.append(f"寄出 · {stamp(stone['sent'])} 日，{key}「{faces[stone['grade']][0]}」"
+                         f"{'的' + stone['half'] + '半' if 'half' in stone else ''}离开了雾巷。没有收据。")
+    for day, text in g.get("door", []):
+        lines.append(f"门外 · {stamp(day)} 日，有人留了张字条。「{text}」")
     if g["phase"] == "end":
         lines.append("季末。关灯前，Hazel 在页脚补画了一扇朝街开的门。")
+        if g.get("lease") == "deed":
+            lines.append("门楣上多了一行小字，是 Finn 的笔迹。「自家的」。")
+        elif g.get("lease") == "renew" and not term(g["day"]):
+            lines.append("门上贴着房东的条子。「开春见」。")
+        if term(g["day"]):
+            lines.append("第二个季末。Hazel 在那扇门旁边添了一把椅子，椅子上搁着一块没标价的石头。")
     return {"papyrus": lines}

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from .themes import heading
-from .field import draw, require
+from .field import draw, pause, require, stamp
 
 SITE = "中国 · 南山古道"
 ORIGIN = "南山经残卷 · 幻想标本"
@@ -61,6 +61,13 @@ BOOK = (
 )
 RELICS = tuple((e.mineral, e.detail, e.value) for e in BOOK) + (
     ("第十一山", "赭色石皮包着一汪深蓝。天然裂口里，十重山影围着一扇亮灯的小窗。", 11),
+)
+
+
+SKETCHES = (
+    "{}的画像干了，眼睛还在转。",
+    "墨还没干，{}已经在纸上换了个姿势。",
+    "{}低头看了看自己的画像，往旁边让了半步。",
 )
 
 
@@ -137,8 +144,9 @@ def finish(g, offset, secret=False):
         result = RELICS[index][0]
         g["notes"].append(f"{result} 已锁进私人抽屉。用 card H1 查看。")
     book["result"] = result
-    g["journal"].append(f"秋 {g['day']} · 南山经 · {result}。用 atlas 重读手卷。")
+    g["journal"].append(f"{stamp(g['day'])} · 南山经 · {result}。用 atlas 重读手卷。")
     g["pending"] = None
+    pause(g, "story")
 
 
 def turn(g, offset):
@@ -196,7 +204,7 @@ def reply(g, c, offset):
     if c == "A":
         book["sample"] = index
     book["pages"].append(dict(index=index, found=True, sketch=c == "B"))
-    g["notes"].append(f"{e.mineral}已入匣。" if c == "A" else f"{e.beast}的画像干了，眼睛还在转。")
+    g["notes"].append(f"{e.mineral}已入匣。" if c == "A" else SKETCHES[pos].format(e.beast))
     turn(g, offset)
 
 

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from cristallizing.__main__ import parser, run, validate, writer
+from cristallizing.__main__ import parser, run, unpack, validate, writer
 from cristallizing.field import fair
 from cristallizing.shop import act, new_game, view
 
@@ -63,7 +63,7 @@ class GameTest(TestCase):
         self.reject("advance --revision 42")
         self.assertEqual(self.play("status")["cash"], 200)
         backup = self.save.with_name(self.save.name + ".bak")
-        self.assertEqual(validate(json.loads(backup.read_text(encoding="utf-8")))["cash"], 1100)
+        self.assertEqual(validate(unpack(backup.read_text(encoding="utf-8")))["cash"], 1100)
 
     def test_behind_the_counter(self):
         self.play("new --seed abc")

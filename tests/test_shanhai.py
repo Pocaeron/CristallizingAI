@@ -29,13 +29,13 @@ class ScrollTest(TestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def arrive(self, late=False):
-        self.do("new --seed south")
+        self.do("new --seed south --plain")
         if late:
-            self.do("advance --days 24")
+            self.do("advance --days 17")
         self.do("dispatch shanhai")
-        result = self.do("advance --days 10")
+        result = self.do("advance --days 28")
         self.assertEqual(result["pending"], "scroll")
-        self.assertEqual(result["day"], 28 if late else 4)
+        self.assertEqual(result["day"], 28 if late else 11)
         self.assertEqual(result["camera"], "店内")
         self.assertNotIn("第十一山", render(result))
         return result
@@ -106,7 +106,7 @@ class ScrollTest(TestCase):
                 break
             g = new_game(str(i), "shop")
             act(g, "dispatch", "shanhai")
-            act(g, "advance", days=4)
+            act(g, "advance", days=10)
             act(g, "resolve", "scroll", choice="B")
             route = g["atlas"]["route"]
             seen.add(tuple(route))
@@ -125,7 +125,7 @@ class ScrollTest(TestCase):
         for pattern in product("ABX", repeat=3):
             g = new_game("path", "shop")
             act(g, "dispatch", "shanhai")
-            act(g, "advance", days=4)
+            act(g, "advance", days=10)
             act(g, "resolve", "scroll", choice="B")
             for n, step in enumerate(pattern):
                 t = g["atlas"]["route"][n]

@@ -1,6 +1,6 @@
 """两处考察站的来信。剧情、人物与标本均为游戏虚构。"""
 
-from .field import draw, post, require
+from .field import draw, last_day, local, pause, post, require, stamp
 
 SITES = {"north": "北境 · 白鸦峡湾", "andes": "安第斯 · 倒雨谷"}
 STAGES = ("snow", "well", "rune", "dawn", "stairs", "water1", "water2", "harvest")
@@ -18,7 +18,8 @@ VALLEY = (
     ("盲根", "白色石根长成一个问号。最末端还沾着一粒干土。", 120),
 )
 RELICS = NORTH + VALLEY
-MARKS = ("鹿角", "船钉", "羽毛")
+MARKS = ("鹿角", "船钉", "羽毛")  # 旧存档里的井沿刻痕，仍按原题作答
+HUES = ("金褐", "暗红", "炭黑", "灰白")
 BEDS = {"A": "枯井", "B": "种床", "C": "墓前的碗"}
 
 
@@ -31,9 +32,10 @@ def give(g, offset, site, index, note):
     require(key not in g["stones"], "该站已交付标本。")
     g["stones"][key] = dict(source=origin, grade=offset + index, state="kept",
                             checked=False, skin=skin, inscription=note)
-    entry = f"秋 {g['day']} · {SITES[site]} · {RELICS[index][0]} · {key}"
+    entry = f"{stamp(g['day'])} · {SITES[site]} · {RELICS[index][0]} · {key}"
     g["journal"].append(entry)
     g["notes"] += [note, entry + " 已锁进私人抽屉。"]
+    pause(g, "story")
 
 
 def arrive(g, site, sale):
@@ -52,7 +54,7 @@ def arrive(g, site, sale):
             "最小的那双鞋，鞋底钉着和店门上同样的铜花。",
             "A 封存照片。B 顺着第三双脚印，走下长满根须的台阶。",
         ]
-    g["notes"].append("考察队和原石已安全抵店。回电期间日历暂停。")
+    g["notes"].append("人和石头都已到店。回电之前，日历不走。")
 
 
 def choices(g):
@@ -64,39 +66,50 @@ def choices(g):
     return "AB"
 
 
-def north(g, stage, c, offset):
+def north(g, stage, c, offset, opening=None):
     lines = g["notes"]
     if stage == "snow":
+        # 他要的是店主自己的记忆。开张那天的三枚结核，只在第一天的柜台上出现过。
         rng = draw(g, "well-marks", g["day"])
-        marks = rng.sample(MARKS, 3)
-        g["frost"] = {"marks": marks, "ask": rng.randrange(3)}
+        ask = rng.randrange(3)
+        answer = opening[ask]
+        options = [answer] + rng.sample([h for h in HUES if h != answer], 2)
+        rng.shuffle(options)
+        g["frost"] = {"ask": ask, "answer": answer, "options": options, "opening": list(opening)}
         g["pending"] = "well"
         lines += [
             "一只渡鸦说它负责思想，另一只说它原本负责什么，已经忘了。",
             "树根下，密米尔从井里掬出一捧水。倒影里有只独眼，正从水下看你。",
-            "「奥丁留下过一只眼睛。开矿石店的，拿一段记忆就够了。」",
-            "井沿从左到右刻着  " + "  /  ".join(marks),
-            "A 用这张照片换一次提问。下一封电报里不会再显示刻痕，自己记住它们。",
-            "B 付 360 点请渡鸦拓印，答题时可看副本。" if g["cash"] >= 360 else "拓印费 360 点，余额不足。",
+            "「奥丁留下过一只眼睛。开矿石店的，拿一段记忆就够了。要你自己的。」",
+            "A 答应他。他会问一件你开张那天的事，问的时候手边没有东西可翻。",
+            "B 付 360 点，请还记事的那只渡鸦飞回雾巷，把开张那天的三张包纸衔来，摊在井沿上再答。"
+            if g["cash"] >= 360 else "请渡鸦跑一趟要 360 点，店里不够。",
             "C 把照片带回去，拿一片小小的冰作纪念。",
         ]
         return
     f = g["frost"]
     if stage == "well" and c != "C":
         if c == "B":
-            post(g, -360, "北境 · 鸦爪拓印")
-            lines.append("拓片从左到右  " + "  /  ".join(f["marks"]))
-        else:
-            lines.append("照片上的井沿一点点褪成了白色。")
+            post(g, -360, "北境 · 渡鸦取回包纸")
         g["pending"] = "rune"
-        lines += [f"密米尔问，刚才从左数第 {f['ask'] + 1} 处刻的是什么？", "A 鹿角　B 船钉　C 羽毛"]
+        if "answer" not in f:
+            lines.append("拓片从左到右  " + "  /  ".join(f["marks"]) if c == "B" else "照片上的井沿一点点褪成了白色。")
+            lines += [f"密米尔问，刚才从左数第 {f['ask'] + 1} 处刻的是什么？", "A 鹿角　B 船钉　C 羽毛"]
+            return
+        lines.append("包纸摊在井沿上，从左到右  " + "  /  ".join(f["opening"]) if c == "B"
+                     else "密米尔把那捧水泼回井里。水面合上了，什么也照不见。")
+        lines += [f"「开张那天，摊主在你柜台上搁了三枚结核。从左数第 {f['ask'] + 1} 枚，"
+                  f"也就是 G{f['ask'] + 1}，皮是什么颜色？」",
+                  "　".join(f"{letter} {hue}" for letter, hue in zip("ABC", f["options"]))]
         return
-    if stage == "rune" and MARKS["ABC".index(c)] == f["marks"][f["ask"]]:
+    right = (f["options"]["ABC".index(c)] == f["answer"] if "answer" in f
+             else MARKS["ABC".index(c)] == f["marks"][f["ask"]]) if stage == "rune" else False
+    if stage == "rune" and right:
         g["pending"] = "dawn"
         lines += [
             "两只渡鸦同时叫出了对方的名字。井底升起一颗通明的石头，旁边浮着一只空空的眼眶。",
             "A 取走井底的白昼。它值得一笔好价钱。",
-            "B 取走空眼石。价值很低，但只要锁在抽屉里，本季可免费透视三枚未开的原石。",
+            "B 取走空眼石。卖不出几个钱，但只要它锁在抽屉里，往后能透过它看穿三枚没开的原石。",
         ]
         return
     if stage == "dawn" and c == "B":
@@ -106,7 +119,7 @@ def north(g, stage, c, offset):
         give(g, offset, "north", 1, "在这口井里，一天有两次日出。另一次在水下。")
     else:
         give(g, offset, "north", 0, "渡鸦把照片塞回你手里。" if stage == "well" else
-             "你答错了。渡鸦悄悄把自己的羽毛压在正确的刻痕上。")
+             "你答错了。忘事的那只渡鸦替你难过了一会儿，拔下一根羽毛压在井沿上。")
     del g["frost"]
     g["pending"] = None
 
@@ -123,7 +136,7 @@ def valley(g, stage, c, offset):
         lines += [
             "台阶尽头的矿石店和你的店一模一样。地板上全是星星，头顶悬着黑土和千万条根。",
             "柜台后坐着上一任店主。她已经去世四十年了，还把铅笔别在耳朵上。",
-            b["sale"] + " 她说，地上卖出去的东西，在这里总会留下一点影子。",
+            b["sale"] + "她说，地上卖出去的东西，在这里总会留下一点影子。",
             "她把水桶推过来。「两瓢水。井喝饱了会长银，种子喝饱了会结穗。我的碗只要一瓢，就能说出想托你带回去的话。」",
             water_prompt(g),
         ]
@@ -145,7 +158,7 @@ def valley(g, stage, c, offset):
                 ("A 从井里提银，碎银额外卖得 550 点。" if b["water"] == "AA" else
                  "A 取走井边的银枝。" if "A" in b["water"] else "A 井已干，取走压住井盖的回声玉髓。"),
                 "B 带走种子。种床得过水才会发芽。两瓢长出金穗，浇过碗的种子藏了一封信。",
-                "种子三天后成熟，最晚在第 28 天打烊前收获。当天带回就会立即成熟。",
+                "种子三天后醒，最晚赶在本季打烊前。要是打烊当天才带回，它当晚就醒。",
             ]
         return
     g["pending"] = None
@@ -157,8 +170,8 @@ def valley(g, stage, c, offset):
              "她给你盖了店章，年份倒着印在纸背上。")
         del g["buried"]
     else:
-        b["due"] = min(28, g["day"] + 3)
-        lines.append(f"一粒黑色种子躺在柜台上。秋 {b['due']} 日醒来。")
+        b["due"] = min(last_day(g["day"]), g["day"] + 3)
+        lines.append(f"一粒黑色种子躺在柜台上。{stamp(b['due'])} 日醒来。")
         sprout(g, offset)
 
 
@@ -171,7 +184,7 @@ def sprout(g, offset):
         index, text = 2, "第一粒穗子裂开时，柜台上落了一小片正午。"
     elif set(water) == {"B", "C"}:
         index = 3
-        text = b["sale"] + " 信里只有一句话。「四十年了，替我把门口那块歇业的牌子翻过来吧。」"
+        text = "种子裂开，里头卷着一封信，只有一句话。「四十年了，替我把门口那块歇业的牌子翻过来吧。」"
     elif water == "CC":
         index, text = 4, "种子没醒。石根上长出两圈铅笔字，是那家店的名字。第一圈是「明天」，第二圈还是「明天」。"
     elif "B" in water:
@@ -183,7 +196,7 @@ def sprout(g, offset):
     return True
 
 
-def reply(g, c, offset):
+def reply(g, c, offset, opening=None):
     stage = g["pending"]
     require(c in list(choices(g)), "没有这个选项，或余额不足。")
     if stage in ("snow", "stairs") and c == "A":
@@ -191,6 +204,6 @@ def reply(g, c, offset):
         g["pending"] = None
         g["notes"].append("相纸渐渐干透。店门口有客人推门进来。")
     elif stage in ("snow", "well", "rune", "dawn"):
-        north(g, stage, c, offset)
+        north(g, stage, c, offset, opening)
     else:
         valley(g, stage, c, offset)

@@ -3,6 +3,42 @@
 import random
 
 
+SEASONS = ("秋", "春")
+SEASON_DAYS = 28
+
+
+def term(day):
+    """第几季。秋季是 0，开春以后是 1。日历在存档里连续计数。"""
+    return (day - 1) // SEASON_DAYS
+
+
+def last_day(day):
+    return (term(day) + 1) * SEASON_DAYS
+
+
+def local(day):
+    """季内第几天，只用于显示。"""
+    return (day - 1) % SEASON_DAYS + 1
+
+
+def stamp(day):
+    return f"{SEASONS[term(day)]} {local(day)}"
+
+
+PAUSES = {
+    "week": "〔歇口气〕这一周的账结了。门外有人在等你。讲一件这周的事，或者不讲，都由你。",
+    "story": "〔歇口气〕这一趟带回来的不只是石头。想讲给门外的人听，现在正好。不讲也行。",
+    "close": "〔歇口气〕灯关了。这一季怎么过的，门外的人大概想听你亲口说。",
+}
+
+
+def pause(game, kind):
+    """提醒店主外面还有人。只是一行字，不拦任何动作。"""
+    line = PAUSES[kind]
+    if line not in game["notes"]:
+        game["notes"].append(line)
+
+
 def draw(game, stream, key):
     return random.Random(f"v1/{game['seed']}/{stream}/{key}")
 
@@ -113,5 +149,5 @@ def land(g):
         return "inlet"
     g["notes"].append("涨潮那一刻，整片崖壁响了。成千上万枚空腔在海水里一起鸣唱。")
     label = "复访" if any("雾湾岛「鸣潮壁」" in entry for entry in g["journal"]) else "首次近距离记录"
-    g["journal"].append(f"秋 {g['day']} · 雾湾岛「鸣潮壁」{label}，样本与现场底片各一。")
+    g["journal"].append(f"{stamp(g['day'])} · 雾湾岛「鸣潮壁」{label}，样本与现场底片各一。")
     return "chorus"

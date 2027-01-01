@@ -47,7 +47,7 @@ class NileTest(TestCase):
             for moves in product("ABC", repeat=3):
                 g = new_game("weigh", "shop")
                 act(g, "dispatch", "egypt")
-                act(g, "advance", days=3)
+                act(g, "advance", days=6)
                 act(g, "resolve", "barque", choice="B")
                 g["scale"].update(start=start, delta=start)
                 expected = start
@@ -59,7 +59,7 @@ class NileTest(TestCase):
                 self.assertEqual(g["pending"], "rewind" if expected else "sunrise")
                 act(g, "resolve", g["pending"], choice="B")
                 self.assertIsNone(g["pending"])
-                self.assertEqual((g["day"], g["cash"]), (4, 1900))
+                self.assertEqual((g["day"], g["cash"]), (7, 1700))
                 self.assertEqual(g["stones"]["E1"]["state"], "kept")
                 validate(g)
                 seen.add(g["stones"]["E1"]["grade"])
@@ -67,7 +67,7 @@ class NileTest(TestCase):
         self.assertEqual(len(seen), 4)  # One of the two balanced rewards was chosen.
 
     def test_retry_receipt_and_sale(self):
-        self.do("new --seed nile")
+        self.do("new --seed nile --plain")
         start = self.sail()
         self.reject("resolve barque --choice B --unlock")
         self.tell("barque", "B")
@@ -105,7 +105,7 @@ class NileTest(TestCase):
 
     def test_day_28_second_miss_still_gets_relic(self):
         self.do("new --seed late")
-        self.do("advance --days 24")
+        self.do("advance --days 21")
         self.assertEqual(self.sail()["day"], 28)
         self.tell("barque", "B")
         for attempt in range(2):
@@ -132,7 +132,7 @@ class NileTest(TestCase):
     def test_order_does_not_change_results(self):
         def trip(site):
             self.do("dispatch " + site)
-            self.do("advance --days 3")
+            self.do("advance --days 28")
             if site == "north":
                 self.tell("snow", "B")
                 self.tell("well", "C")
@@ -167,7 +167,7 @@ class NileTest(TestCase):
                     self.do(step)
             else:
                 self.do("dispatch " + site)
-            self.do("advance --days 3")
+            self.do("advance --days 28")
             for event in events:
                 self.tell(*event.split())
             self.assertIn("幻想标本", render(self.do("card " + key)))
