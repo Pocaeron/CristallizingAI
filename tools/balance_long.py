@@ -58,7 +58,7 @@ def play(seed, strategy):
         if strategy == "shop":
             lots = shop.market(g)
             options = [(s["price"], k) for k, s in lots.items()
-                       if "空响" in s["skin"] and g["cash"] >= s["price"] + 20 + shop.rent(g)]
+                       if "小料" in s["skin"] and g["cash"] >= s["price"] + 20 + shop.rent(g)]
             if options:
                 do("buy", min(options)[1])
             else:

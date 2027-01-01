@@ -75,7 +75,7 @@ def progress(g, site):
 
 def page(g):
     museum = g["campaign"].get("cabinet", {})
-    lines = [f"百物柜 · {len(museum)}/{len(FACES)} 种 · 本季客人偏爱{demand(g)}，现卖加价三成。",
+    lines = [f"百物柜 · 已录 {len(museum)} 种 · 本季客人偏爱{demand(g)}，现卖加价三成。",
              "远行时回电 D 专程换样。R 编号可直接 keep、sell 或挂牌。售出和寄出仍保留记录。"]
     origins, held = {}, {}
     for k, s in g["stones"].items():
@@ -86,7 +86,8 @@ def page(g):
                 held.setdefault(i, []).append(k)
     for j, kind in enumerate(KINDS):
         ids = sorted(int(i) for i in museum if int(i) % 3 == j)
-        lines.append(f"【{kind}】{len(ids)}/{len(CATALOG)}")
+        if ids:
+            lines.append(f"【{kind}】{len(ids)} 种")
         for i in ids:
             rec = museum[str(i)]
             lines.append(f"{origins[i]} · {FACES[i][0]} · {rec['first']} 首见 · 共 {rec['count']} 件 · "

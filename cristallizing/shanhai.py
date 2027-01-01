@@ -210,7 +210,7 @@ def reply(g, c, offset):
 
 def read(g):
     book = g.get("atlas")
-    require(book, "尚未展开南山经残卷。")
+    require(book, "这本手卷还没有记录。")
     lines = [heading("H1"), "南山经 · 旧港店藏手卷"]
     for p in book["pages"]:
         e = BOOK[p["index"]]

@@ -11,15 +11,15 @@ import sys
 import tempfile
 import zlib
 
-from . import cabinet, crossings, egypt, enterprise, expeditions, journal, shanhai, trade, voyage
+from . import cabinet, crossings, egypt, enterprise, expeditions, journal, minerals, shanhai, trade, voyage
 from .field import require, season_name, stamp
 from .guide import GUIDE
-from .shop import (CABINET_OFFSET, DEFAULT_NAME, FACES, RENT, act, actions, item, market, new_game, read_door,
+from .shop import (CABINET_OFFSET, DEFAULT_NAME, FACES, RENT, WAIT, act, actions, item, market, new_game, read_door,
                    valid_origin, view)
 
-READS = ("map", "book", "cabinet", "plans", "crew", "board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
+READS = ("map", "book", "minerals", "cabinet", "plans", "crew", "board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
 STATES = {"raw": "原石", "open": "已开", "kept": "私藏"}
-WRITES = trade.COMMANDS + ("next", "lead", "auction", "build", "exhibit", "batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
+WRITES = trade.COMMANDS + ("unseal", "next", "lead", "auction", "build", "exhibit", "batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close", "inscribe", "redeem", "renew", "deed", "spring",
           "split", "send", "knock")
 SEAL = "CRISTALLIZING 封存存档 · 里面有没敲开的石头和没走到的路。盲玩的店主请只读游戏输出，别拆这个文件。"
@@ -34,6 +34,7 @@ def parser():
     p.add_argument("--seed", help="new 的世界种子，默认随机")
     p.add_argument("--name", help="new 时给店起名，最多 20 个字，默认「奇珍事务所」")
     p.add_argument("--scenario", choices=["long", "shop", "letter"], help="默认 long 长线。shop 两季试玩，letter 雾湾岛回电")
+    p.add_argument("--solo", action="store_true", help="新开长线店时连续经营，周末不用等回信")
     p.add_argument("--days", type=int, help="advance 或 batch 最多推进天数")
     p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
     p.add_argument("--style", choices=trade.FEES, help="cut 加工方式")
@@ -104,11 +105,21 @@ def validate(g):
     require(isinstance(g, dict) and g.get("version") == 1, "未知存档格式。")
     if "campaign" in g:
         c = g["campaign"]
+        if "waiting" in g:
+            require(g.get("weekly") is True and isinstance(g["waiting"], str)
+                    and ((g["phase"] == "shop" and g["day"] % 7 == 1)
+                         or (g["phase"] == "closing" and g["day"] % 28 == 0)), "回信日期有误。")
         require(g["scenario"] == "shop" and type(g["day"]) is int and g["day"] > 0
                 and g["season"] == season_name(g["day"]), "长线日历有误。")
         require(c["lead"] in c["crew"] and set(c["crew"]) <= expeditions.LEADS.keys()
                 and set(c["records"]) <= expeditions.STATIONS.keys()
                 and set(c["buildings"]) <= enterprise.BUILDINGS.keys(), "考察或店铺记录有误。")
+        for region, launch in c.get("letters", {}).items():
+            require(region in expeditions.REGIONS and region not in c["stories"]
+                    and 0 < launch < g["day"], "来信记录有误。")
+        for k, result in c.get("assays", {}).items():
+            require(k.startswith("G") and k[1:].isdigit() and result == minerals.assay_result(g, k),
+                    "验货签记录有误。")
         for index, record in c.get("cabinet", {}).items():
             require(index.isdecimal() and 0 <= int(index) < len(cabinet.FACES)
                     and 0 <= record["best"] < len(cabinet.GRADES) and record["count"] > 0,
@@ -128,11 +139,18 @@ def validate(g):
     require(all(s.get("half") in (None, "左", "右") for s in g["stones"].values()), "拆半记录有误。")
     require(0 <= g.get("unread", 0) <= len(g.get("door", [])), "门口的字条数目不对。")
     counts = {}
-    for s in g["stones"].values():
+    for k, s in g["stones"].items():
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept", "sent")
                 and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
         require(valid_origin(s["source"], s["grade"]), "标本产地与编号不符。")
+        if "fake" in s or "mineral" in s:
+            require("campaign" in g and "price" in s, "原石记录无效。")
+            minerals.validate(s)
+            if s["source"] == "market":
+                original = k.removesuffix("b")
+                require(("fake" in s) == minerals.fake(g, original)
+                        and s.get("assay") == c.get("assays", {}).get(original), "验货结果不符。")
         if s["source"] == "cabinet" or "souvenir" in s:
             require("campaign" in g and s["source"] == "cabinet"
                     and s["grade"] == CABINET_OFFSET + s["souvenir"]
@@ -170,6 +188,9 @@ def valid_name(name):
 def read(g, cmd, key):
     guides = {"cabinet": cabinet.page, "map": expeditions.chart, "book": expeditions.book, "crew": expeditions.crew,
               "plans": enterprise.plans}
+    if cmd == "minerals":
+        require("campaign" in g, "矿石图录只在长线模式开放。")
+        return {"minerals": minerals.page(g, key)}
     if cmd in guides:
         require("campaign" in g, "这页只在长线模式开放。")
         return {cmd: guides[cmd](g)}
@@ -204,10 +225,10 @@ def run(args):
     require(args.choice != "D" or (cmd == "resolve" and key == "survey"), "D 只用于长线考察来电。")
     if cmd == "journal":
         require(key in (None, "full"), "请用 journal 看摘要，或 journal full 看明细。")
-    elif cmd == "dispatch":
+    elif cmd in ("dispatch", "minerals"):
         require(key is None or key in expeditions.STATIONS, "未知考察站。")
     else:
-        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("lead", "build", "auction", "workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem", "split", "send")),
+        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("unseal", "lead", "build", "auction", "workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem", "split", "send")),
                 "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None and args.name is None),
             "种子、剧本和店名只用于 new。")
@@ -217,6 +238,8 @@ def run(args):
     require((cmd == "list") == (args.price is not None), "挂牌请用 list 编号 --price 标价。")
     require((cmd in ("inscribe", "knock")) == (args.text is not None),
             "寄语请用 inscribe 编号 --text 一句话，门外留言请用 knock --text 一句话。")
+    require(not args.solo or (cmd == "new" and args.scenario in (None, "long")),
+            "--solo 只在长线 new 时可选。")
     require(cmd == "new" or not args.plain, "明文存档只在 new 时选定。")
     require(cmd == "hire" or not args.season, "只有 hire 可签季约。")
     require(cmd == "batch" or args.budget is None, "采购预算仅用于 batch。")
@@ -230,7 +253,8 @@ def run(args):
     with writer(path):
         if cmd == "new":
             require(not path.exists(), "已有存档。请用 --save 另选新路径。")
-            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "long", args.name)
+            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "long", args.name,
+                         weekly=not args.solo)
             if args.plain:
                 g["plain"] = True
             result = view(g)
@@ -247,8 +271,10 @@ def run(args):
                     require(old == signature, "同一请求号不能换动作。")
                     return result
             require(args.revision is None or args.revision == g["revision"], "存档已更新。请读取 status。")
+            waiting = g.get("waiting")
             act(g, cmd, None, text=args.text)
-            result = {"card": "字条塞进了门缝。店主下回抬头就能看见。"}
+            result = {"card": ("收到回信。用 status 看柜台和上次停下的地方。" if waiting
+                               else "字条塞进了门缝。店主下回抬头就能看见。")}
             if token:
                 g["receipts"][token] = [signature, result]
         else:
@@ -285,7 +311,7 @@ def run(args):
 
 
 def render(data):
-    for page in ("map", "book", "cabinet", "plans", "crew"):
+    for page in ("map", "book", "minerals", "cabinet", "plans", "crew"):
         if page in data:
             return "\n".join(data[page])
     if "board" in data or "cuts" in data:
@@ -308,6 +334,9 @@ def render(data):
             lines.append(data["heading"])
         lines += data["notes"]
         lines += [f"门缝里有张字条 · 「{text}」" for text in data.get("door", [])]
+        if data.get("waiting"):
+            lines += [data["waiting"], WAIT, "可翻阅  " + "  /  ".join(data["actions"])]
+            return "\n".join(lines)
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
         if data["pending"] == "survey" or data["pending"] in voyage.STAGES + crossings.STAGES + shanhai.STAGES + egypt.STAGES:
@@ -332,6 +361,10 @@ def render(data):
                 scouts = data.get("scouts", {})
                 opinion = "" if key not in scouts else {True: " · Iris 看好", False: " · Iris 存疑",
                                                         None: " · Iris 拿不准"}[scouts[key]]
+                if key in data.get("warnings", []):
+                    opinion += " · 货签有疑点"
+                if key in data.get("assays", {}):
+                    opinion += " · 验货 " + data["assays"][key]
                 lines.append(f"集市  {key}  {price} 点  {skin}{opinion}")
         if "sight" in data:
             lines.append(f"透视剩余 {data['sight']} 次")
@@ -350,6 +383,8 @@ def render(data):
             if s["id"].startswith("R") and "name" in s:
                 label += " · " + s["skin"]
             extra = "透视 · " + s["vision"] if "vision" in s else s.get("Iris", "")
+            if "assay" in s:
+                extra += " 验货 " + s["assay"]
             if "finish" in s:
                 extra += " " + trade.STYLES[s["finish"]["style"]] + " · " + s["finish"]["result"]
             if "ask" in s:

@@ -24,9 +24,16 @@ class LongTest(TestCase):
 
     def voyage(self, site, how="A"):
         self.play("dispatch", site)
-        self.assertEqual(self.play("advance", days=28), "survey")
+        for _ in range(9):
+            if self.play("advance", days=28):
+                break
+        self.assertEqual(self.g["pending"], "survey")
         self.play("resolve", "survey", choice=how)
-        self.play("advance", days=28)
+        for _ in range(9):
+            if not self.g["trip"]:
+                break
+            self.play("advance", days=28)
+        self.assertFalse(self.g["trip"])
         return "F" + str(self.g["day"])
 
     def test_opening_keeps_the_map_optional(self):
@@ -94,12 +101,24 @@ class LongTest(TestCase):
                 self.assertEqual(g["campaign"]["marks"], [region])
                 self.voyage(b, "B")
                 self.assertIsNone(g["pending"])
+                self.voyage(sites[2], "B")
+                self.assertIsNone(g["pending"])
+                self.assertNotIn("unseal " + region, actions(g))
+                while g["phase"] == "shop":
+                    self.play("batch", days=7)
+                self.play("next")
                 self.voyage(a)
+                self.assertIsNone(g["pending"])
+                self.assertNotIn("heading", view(g))
+                self.assertIn("unseal " + region, actions(g))
+                self.play("work")
+                self.play("unseal", region)
                 self.assertEqual(g["pending"], entry)
                 self.assertIn("heading", view(g))
                 self.play("resolve", entry, choice="A")
                 self.assertFalse(g["campaign"]["stories"])
                 self.voyage(a)
+                self.play("unseal", region)
                 self.assertEqual(g["pending"], entry)
                 self.play("resolve", entry, choice="B")
                 for _ in range(16):
@@ -116,6 +135,7 @@ class LongTest(TestCase):
                 self.voyage(a)
                 self.assertIsNone(g["pending"])
                 self.assertEqual(len(g["campaign"]["stories"]), 1)
+                self.assertNotIn("unseal " + region, actions(g))
 
     def test_observation_only_and_repeated_site_limit(self):
         self.voyage("mist", "B")
@@ -125,8 +145,21 @@ class LongTest(TestCase):
         self.voyage("cape", "B")
         self.assertIsNone(self.g["pending"])
         self.voyage("lagoon", "B")
-        if not self.g["pending"]:
-            self.voyage("mist")
+        self.assertFalse(self.g["campaign"].get("letters"))
+        self.assertNotIn("老船长", render(read(self.g, "book", None)))
+        while self.g["phase"] == "shop":
+            self.play("batch", days=7)
+        self.play("next")
+        self.play("batch", days=7)
+        self.voyage("mist")
+        self.assertIn("unseal mist", actions(self.g))
+        self.assertIsNone(self.g["pending"])
+        while self.g["phase"] == "shop":
+            self.play("batch", days=7)
+        self.play("close")
+        self.g = validate(unpack(pack(self.g)))
+        self.play("next")
+        self.play("unseal", "mist")
         self.assertEqual(self.g["pending"], "wake")
         self.assertFalse(self.g["campaign"]["marks"])
 
@@ -177,7 +210,13 @@ class LongTest(TestCase):
         self.play("exhibit")
         with self.assertRaises(ValueError):
             self.play("exhibit")
-        k = next(iter(view(g)["market"]))
+        # 这一周有掺假的货。连续验货，选真品送拍。
+        for k in view(g)["market"]:
+            self.play("assay", k)
+            if "相符" in view(g)["assays"][k]:
+                break
+        else:
+            self.fail("本周缺少可拍的真品")
         self.play("buy", k)
         self.play("open", k)
         self.play("auction", k)

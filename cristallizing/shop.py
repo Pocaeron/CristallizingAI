@@ -2,7 +2,7 @@
 
 import re
 
-from . import cabinet, crossings, egypt, enterprise, expeditions, shanhai, trade, voyage
+from . import cabinet, crossings, egypt, enterprise, expeditions, minerals, shanhai, trade, voyage
 from .themes import heading
 from .field import (check_camp, draw, land, last_day, letter_day, letter_reply, local, pause, post,
                     require, season_name, stamp, start_letter, term)
@@ -81,6 +81,8 @@ def valid_origin(source, grade):
 
 def glimpse(g, k, s):
     """开石所见。幻想标本只有一种样子，普通石按编号取一句。"""
+    if "mineral" in s or "fake" in s:
+        return minerals.describe(s, FACES)
     face, detail, _ = FACES[s["grade"]]
     if s["grade"] < ORDINARY_COUNT:
         lines = (detail,) + GLIMPSES[s["grade"]]
@@ -109,7 +111,7 @@ def valid_words(text):
 
 
 def splittable(s):
-    return (s["grade"] == PAIR and s["source"] in FIELDS and "half" not in s and "finish" not in s)
+    return ("fake" not in s and s["grade"] == PAIR and s["source"] in FIELDS and "half" not in s and "finish" not in s)
 
 
 def rent(g):
@@ -175,7 +177,7 @@ def rent_day(g):
     return ((g["day"] - 1) // 7 + 1) * 7
 
 
-def new_game(seed, scenario, name=None):
+def new_game(seed, scenario, name=None, *, weekly=False):
     g = dict(version=1, revision=0, seed=seed, scenario=scenario, season="秋",
              phase="shop", day=1, cash=0, ledger=[], receipts={}, notes=[],
              journal=[], stones={}, pending=None, trip=None, camera="店内")
@@ -189,6 +191,10 @@ def new_game(seed, scenario, name=None):
     if scenario == "long":
         g.update(scenario="shop", season=season_name(1))
         expeditions.init(g)
+        if weekly:
+            g["weekly"] = True
+            g["notes"].append("先过好第一周。每周结账后，挑件事讲给门外的人听，等一张回条再接着开。")
+        g["notes"].append("旧港有人拿仿品充天然货。买前可 scout 初筛或 assay 验货，开石时自动复检。")
     return g
 
 
@@ -208,10 +214,33 @@ def lot(g, key, source, *, weights=None, stream="stone"):
                 price=rng.choice([130, 180, 240]), state="raw", checked=False)
 
 
+# 长线每周第三件为大料。价格只决定整批分布，所有价位都可能开到最低档。
+ROUGH = {
+    1100: (32, 18, 16, 15, 14, 5),
+    1800: (29, 13, 12, 14, 19, 13),
+    2550: (26, 9, 8, 12, 22, 23),
+}
+
+
+def counter_lot(g, k):
+    if not g.get("campaign", {}).get("catalog_version"):
+        return lot(g, k, "market")
+    big = int(k[1:]) % 3 == 0
+    price = draw(g, "asking", k).choice(tuple(ROUGH) if big else (150, 210, 270))
+    s = lot(g, k, "market", weights=ROUGH.get(price))
+    if not big and draw(g, "windfall", k).randrange(1000) == 0:
+        s["grade"] = 5
+    # 按独立货线给出范围。不能用敲击声直接筛掉低档料。
+    tag = minerals.SPECS[minerals.variety(g, k)].site
+    rim = draw(g, "crust", k).choice(["锯齿边", "薄皮", "石英细脉"])
+    s.update(price=price, skin=f"{expeditions.STATIONS[tag].name}货线 · {rim} · {'大料' if big else '小料'}")
+    return s
+
+
 def market(g):
     week = (g["day"] - 1) // 7
     keys = [f"G{n}" for n in range(week * 3 + 1, week * 3 + 4)]
-    return {k: lot(g, k, "market") for k in keys if k not in g["stones"]}
+    return {k: counter_lot(g, k) for k in keys if k not in g["stones"]}
 
 
 def sale_percent(g):
@@ -234,12 +263,17 @@ def item(g, k):
     if "half" in s:
         face += f" · {s['half']}半"
         other = g["stones"].get(twin(k))
-        detail = "这一半托着一枚乳白小球。" + (ELSEWHERE[other["state"]] if other else "")
+        detail = (detail if "mineral" in s else "这一半托着一枚乳白小球。")
+        detail += ELSEWHERE[other["state"]] if other else ""
     row = dict(id=k, origin=s.get("origin", SOURCES[s["source"]]), skin=s["skin"], state=s["state"])
     if "fieldsite" in s:
         row["origin"] = expeditions.STATIONS[s["fieldsite"]].name
     if s["state"] not in ("raw", "sealed_sale"):
         row.update(name=face, detail=detail)
+        if "mineral" in s:
+            row["mineral"] = dict(s["mineral"], title=minerals.epithet(s["mineral"])[0])
+        if "fake" in s:
+            row["fake"] = s["fake"]
         if "finish" in s:
             row["finish"] = s["finish"]
             row["detail"] += f"　后来做成{trade.STYLES[trade.style(s)]}，{s['finish']['result']}。"
@@ -257,12 +291,18 @@ def item(g, k):
         row["vision"] = face
     elif s["checked"]:
         row["Iris"] = trade.iris_says(s["skin"], s["hint"])
+        if s.get("warning"):
+            row["Iris"] += minerals.WARNING
+    if s["state"] == "raw" and s.get("assay"):
+        row["assay"] = s["assay"]
     if s["state"] == "raw" and g["phase"] in ("shop", "closing"):
         row["offer"] = quote(g, s)
     return row
 
 
 def actions(g):
+    if g.get("waiting"):
+        return ["journal", "book", "minerals", "cabinet", "papyrus", "status"]
     if "campaign" in g and g["phase"] == "closing":
         return ["next", "close", "book", "journal"]
     if g["phase"] == "end" and "campaign" in g:
@@ -321,7 +361,11 @@ def actions(g):
         elif s["state"] == "sold" and not s.get("redeemed") and cash >= redeem_cost(g, k):
             cmds.append("redeem " + k)
     if "campaign" in g:
-        cmds.extend(["map", "book", "cabinet", "crew", "plans"])
+        cmds.extend(["map", "book", "minerals", "cabinet", "crew", "plans"])
+        if cash >= minerals.ASSAY_FEE:
+            cmds.extend("assay " + k for k in market(g) if k not in g["campaign"].get("assays", {}))
+        if not g["trip"]:
+            cmds.extend("unseal " + region for region in g["campaign"].get("letters", {}))
         cmds.extend(enterprise.actions(g))
     if "campaign" not in g and not g.get("lease") and cash >= SPRING_RENT and term(g["day"]) == 0:
         cmds.append("renew")
@@ -347,6 +391,8 @@ def view(g):
     data["name"] = g.get("name", DEFAULT_NAME)
     if "campaign" in g:
         data["campaign"] = True
+        if g.get("weekly"):
+            data.update(weekly=True, waiting=g.get("waiting"))
         data["lead"] = g["campaign"]["lead"]
         data["demand"] = cabinet.demand(g)
     if g["scenario"] == "shop":
@@ -379,12 +425,16 @@ def view(g):
             lots = market(g)
             data["market"] = {k: [s["price"], s["skin"]] for k, s in lots.items()}
             data["scouts"] = trade.appraisal(g, lots)
+            if "campaign" in g:
+                c = g["campaign"]
+                data["assays"] = {k: c["assays"][k] for k in lots if k in c.get("assays", {})}
+                data["warnings"] = [k for k in data["scouts"] if minerals.suspect(g, k)]
             contract = trade.current(g)
             if contract and contract["state"] == "接单":
                 o = trade.offers(g)[contract["id"]]
                 data["order"] = f"{contract['id']} · {o['name']} 等{trade.STYLES[o['style']]}，{local(o['due'])} 日截止"
             elif not contract:
-                data["order"] = "本周两张委托待选 · board"
+                data["order"] = "本周委托待选 · board"
             if g["trip"]:
                 data["return_day"] = local(back(g))
                 data["destination"] = destination(g)
@@ -432,6 +482,20 @@ def close(g):
     pause(g, "close")
 
 
+WAIT = "〔等回信〕先停在这里，挑一件这周的事讲给门外的人听。等对方下一条消息到了再用 knock 回店，别替对方答。"
+
+
+def settle_week(g, kind):
+    if not g.get("weekly"):
+        pause(g, kind)
+        return
+    day = g["day"]
+    net = sum(amount for d, amount, memo in g["ledger"]
+              if day - 7 < d <= day and memo != "开店本金")
+    week = (local(day) + 6) // 7
+    g["waiting"] = f"{g['season']} · 第 {week} 周结账，净收支 {net:+}，余 {g['cash']} 点。"
+
+
 def day_passes(g):
     if g["scenario"] == "letter":
         letter_day(g)
@@ -443,7 +507,7 @@ def day_passes(g):
         post(g, -rent(g), "周租")
         g["notes"].append(f"房东来过了，收走周租 {rent(g)}。")
     if g["day"] % 7 == 0 and g["day"] != last_day(g["day"]):
-        pause(g, "week")
+        settle_week(g, "week")
         if g["cash"] < 0:
             g["notes"].append("这周的租欠下了。可以 work 整理旧标本，或者卖掉已开的石头。")
     if g["day"] == last_day(g["day"]):
@@ -451,7 +515,7 @@ def day_passes(g):
             g["phase"] = "closing"
             g["journal"].append(f"{g['season']} · 季末结余 {g['cash']} 点。")
             g["notes"].append(f"季末盘点。next 翻到{season_name(g['day'] + 1)}，库存、账款、考察簿都留下。也可 close 歇业。")
-            pause(g, "close")
+            settle_week(g, "close")
             return
         stock = any(s["state"] in ("raw", "open") for s in g["stones"].values())
         undecided = not g.get("lease") and g["cash"] >= SPRING_RENT and term(g["day"]) == 0
@@ -474,7 +538,7 @@ def day_passes(g):
             expeditions.arrive(g, lot, FACES)
             return True
         expeditions.camp(g)
-        return grew or stopped
+        return grew or stopped or bool(g.get("waiting"))
     # 用「到了或过了」而不是「正好等于」。万一旧档已经错过那一天，下一个天亮也能接到人。
     if g["trip"] and g["day"] >= back(g):
         team = g["trip"]
@@ -546,7 +610,7 @@ def batch(g, days, budget):
         if budget:
             lots = market(g)
             picks = [(lots[k]["price"], k) for k, good in trade.appraisal(g, lots).items()
-                     if good and "空响" in lots[k]["skin"]]
+                     if good and (g.get("campaign", {}).get("catalog_version") or "空响" in lots[k]["skin"]) and not trade.avoid(g, k)]
             if picks:
                 price, k = min(picks)
                 if price > budget or price + rent(g) > g["cash"]:
@@ -582,7 +646,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(g.get("unread", 0) < 40, "门缝里塞满了。先等店主看完。")
         door.append([g["day"], text])
         g["unread"] = g.get("unread", 0) + 1
+        g.pop("waiting", None)
         return
+    require(not g.get("waiting"), WAIT)
     if "campaign" in g and g["phase"] in ("closing", "end"):
         require(cmd in actions(g), "季末请用 next 继续，或 close 歇业。")
         if cmd == "close":
@@ -643,6 +709,10 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
             enterprise.act(g, cmd, key, FACES)
             day_passes(g)
         return
+    if cmd == "unseal":
+        require("campaign" in g, "这个剧本没有待拆信件。")
+        expeditions.unseal(g, key, FACES)
+        return
     if cmd == "dispatch" and "campaign" in g:
         expeditions.launch(g, key)
         day_passes(g)
@@ -683,7 +753,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
     elif cmd == "split":
         s = g["stones"].get(key)
         require(s and s["state"] == "kept", "先把它 keep 进抽屉，再决定拆不拆。")
-        require(splittable(s), "只有没加工过的「双月」拆得开。")
+        require(splittable(s), "只有没加工过的对件拆得开。" if "campaign" in g else "只有没加工过的「双月」拆得开。")
     elif cmd == "send":
         s = g["stones"].get(key)
         require(s and s["state"] == "kept", "寄出去的得是你自己留下的。先 keep。")
@@ -756,6 +826,12 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         s = market(g)[key]
         if trade.screened(g, key):
             s.update(checked=True, hint=trade.opinion(g, key, s))
+        if "campaign" in g:
+            minerals.generate(g, key, s)
+            if s["checked"]:
+                s["warning"] = minerals.suspect(g, key)
+            if key in g["campaign"].get("assays", {}):
+                s["assay"] = g["campaign"]["assays"][key]
         post(g, -s["price"], "买入 " + key)
         g["stones"][key] = s
         g["notes"].append(f"{key} 进店了。" + ("Iris 的意见夹在包纸里。" if s["checked"] else "可请 Iris 鉴定，或直接开石。"))
@@ -766,11 +842,13 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         if cmd == "sight":
             s["seen"] = True
             g["sight"] -= 1
-            g["notes"].append(f"透过空眼石看见了 {FACES[s['grade']][0]}。剩余 {g['sight']} 次。")
+            g["notes"].append(f"透过空眼石看见了 {glimpse(g, key, s)[0]}。剩余 {g['sight']} 次。")
             return
         if cmd == "inspect":
             post(g, -40, "Iris 鉴定 " + key)
             s.update(checked=True, hint=trade.opinion(g, key, s))
+            if s["source"] == "market" and ("mineral" in s or "fake" in s):
+                s["warning"] = minerals.suspect(g, key)
             g["notes"].append("Iris · " + item(g, key)["Iris"])
         elif cmd == "open":
             post(g, -20, "开石 " + key)
@@ -778,6 +856,12 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
             if "fieldsite" in s:
                 g["campaign"]["records"][s["fieldsite"]]["opened"] = True
             g["notes"].append(f"{key} · " + "　".join(glimpse(g, key, s)))
+            if "fake" in s:
+                trade.note(g, f"复检不符 · 进价 {s['price']}，现卖按问题货报价 {quote(g, s)}。可留样或按实情转卖。")
+            elif "mineral" in s:
+                title, _ = minerals.epithet(s["mineral"])
+                if title:
+                    g["journal"].append(f"{stamp(g['day'], g)} · {key} · 店里的暗语「{title}」")
         else:
             if cmd == "sell":
                 price = quote(g, s)
@@ -785,7 +869,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 s["state"] = "sealed_sale" if s["state"] == "raw" else "sold"
                 s["sold_for"] = price
                 s.pop("buyer", None)
-                g["notes"].append(f"{key} 成交，收到 {price} 点。")
+                notice = "（按问题货明示出售）" if "fake" in s and s["state"] == "sold" else ""
+                g["notes"].append(f"{key} 成交{notice}，收到 {price} 点。")
                 if s.get("words"):
                     g["notes"].append(trade.GONE)
             else:

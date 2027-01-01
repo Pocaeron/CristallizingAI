@@ -1,8 +1,8 @@
 """长线自然考察。站点归属、季节、当地线索与神话入口。"""
 from typing import NamedTuple
 
-from . import cabinet, crossings, egypt, shanhai, voyage
-from .field import draw, local, post, require, stamp
+from . import cabinet, crossings, egypt, minerals, shanhai, voyage
+from .field import SEASON_DAYS, draw, local, post, require, stamp
 
 
 class Station(NamedTuple):
@@ -69,16 +69,23 @@ LEADS = {
 
 def init(g):
     g["campaign"] = dict(lead="Finn", crew={"Finn": 0, "Hazel": 0}, records={}, marks=[],
-                         stories=[], buildings=[], work=0)
+                         stories=[], buildings=[], work=0, catalog_version=1)
     g["notes"] += ["门后钉着一张旧地图。铅笔圈起十五个地方，圈里什么也没写。",
-                   "长线开张 · map 看船期，book 翻图鉴，cabinet 看百物柜，crew 选领队，plans 看扩建。"]
+                   "长线开张 · map 看船期，book 翻图鉴，minerals 查矿样，cabinet 看百物柜，crew 选领队，plans 看扩建。"]
+
+
+def rush(g, site):
+    if not g["campaign"].get("catalog_version"):
+        return 0
+    last = g["campaign"]["records"].get(site, {}).get("last_day")
+    return 140 if last is not None and g["day"] - last < 7 else 0
 
 
 def fare(g, site):
     c = g["campaign"]
     lead = c["lead"]
     discount = (10 if lead == "Finn" else 0) + min(10, c["crew"][lead])
-    return STATIONS[site].fee * (100 - discount) // 100
+    return STATIONS[site].fee * (100 - discount) // 100 + rush(g, site)
 
 
 def routes(g):
@@ -98,12 +105,15 @@ def forecast(g, site, day):
 
 def chart(g):
     allowed = routes(g)
+    known = minerals.known(g)
     lines = ["考察簿 · ★ 当季  × 本日无法发船。dispatch 站名代码，同行者共用一台相机。"]
     for k, s in STATIONS.items():
         rec = g["campaign"]["records"].get(k, {})
+        surcharge = "（含急返 140）" if rush(g, k) else ""
         sym = "★" if g["season"].endswith(s.best) else " "
         lines.append(f"{sym}{' ' if k in allowed else '×'} {k} · {REGIONS[s.region][0]} / {s.name} "
-                     f"{s.days}天 {fare(g, k)}点 · {s.best}旺季 · {forecast(g, k, g['day'])[0]} · 已访{rec.get('visits', 0)}次 · 百物 {cabinet.progress(g, k)}/3")
+                     f"{s.days}天 {fare(g, k)}点{surcharge} · {s.best}旺季 · {forecast(g, k, g['day'])[0]} · 已访{rec.get('visits', 0)}次 · 百物 {cabinet.progress(g, k)} 种"
+                     f" · 矿样 {len(known.intersection(minerals.POOLS[k]))} 种")
     return lines + ["预报按出发周固定。逆风让观察与深探空手率增加 12 个百分点，晴窗降低 12 个百分点。", "临行只付往返费用。中途有一次来电，额外支出由你决定。季末前必须回港。"]
 
 
@@ -148,7 +158,7 @@ def camp(g):
     weather, shift = forecast(g, t["site"], t["launch"])
     g["pending"] = "survey"
     g["notes"] += [f"{t['lead']} · {s.name}来电。{weather}。{s.report}",
-                   f"A 装一枚原石。B 留下观察记录，{30-shift}% 带不回原石。",
+                   f"A 装一枚原石{'（短线多小件）' if s.days == 3 and g['campaign'].get('catalog_version') else ''}。B 留下观察记录，{30-shift}% 带不回原石。",
                    f"C 加付 240 深探，{42-shift}% 空手，有机会带回罕见晶洞。" if g["cash"] >= 240 else "深探费 240，手头不够。",
                    "D 用采集时间去当地换样，保证带回一件香料、贝壳或植物标本，放弃原石。"]
 
@@ -172,7 +182,25 @@ def record_action(g, key, action):
     if action == {"mist":"keep", "north":"inspect", "andes":"sell",
                   "shanhai":"show", "egypt":"cut"}[region] and region not in c["marks"]:
         c["marks"].append(region)
-        g["notes"].append("考察簿里两张薄纸拼在了一起。再去这一带看看吧。")
+        if seasoned(g, region):
+            g["notes"].append("那张旧野签终于找到了对应的柜台编号。")
+
+
+def seasoned(g, region):
+    """每个地区从首次返航单独计时。兼容早期长线档的中文首访日期。"""
+    c = g["campaign"]
+    for site, rec in c["records"].items():
+        if STATIONS[site].region != region:
+            continue
+        if "first_day" in rec:
+            first = rec["first_day"]
+        else:
+            year, rest = rec["first"][1:].split("年")
+            season, day = rest.split()
+            first = ((int(year)-1)*4 + "秋冬春夏".index(season))*SEASON_DAYS + int(day)
+        if g["day"] - first >= SEASON_DAYS:
+            return True
+    return False
 
 
 def evidence(g, region):
@@ -180,15 +208,21 @@ def evidence(g, region):
     records = [r for k, r in c["records"].items() if STATIONS[k].region == region]
     photos = sum(bool(r.get("observed")) for r in records)
     visits = sum(r["visits"] for r in records)
-    # 三趟，至少两站、一份观察；店内线索或三站完整观察均可。第三趟可直接触发。
-    ready = visits >= 3 and len(records) >= 2 and photos and (region in c["marks"] or photos == 3)
+    ready = (visits >= 4 and len(records) >= 3 and photos >= 2 and seasoned(g, region)
+             and (region in c["marks"] or photos == 3))
     return visits, len(records), photos, bool(ready)
 
 
 def book(g):
     c = g["campaign"]
     rows = c["records"]
-    lines = [f"自然图鉴 · {len(rows)}/{len(STATIONS)} 站 · "
+    found = {}
+    for stone in g["stones"].values():
+        if "fieldsite" in stone and stone["state"] not in ("raw", "sealed_sale"):
+            place = stone["fieldsite"]
+            name = stone["mineral"]["name"] if "mineral" in stone else STATIONS[place].mineral
+            found.setdefault(place, set()).add(name)
+    lines = [f"自然图鉴 · 到访 {len(rows)} 站 · "
              f"观察 {sum(bool(r.get('observed')) for r in rows.values())} · "
              f"奇观 {sum(bool(r.get('wonder')) for r in rows.values())}"]
     for region, (name, hint) in REGIONS.items():
@@ -201,17 +235,25 @@ def book(g):
             if s.region != region:
                 continue
             lines.append(f"{s.name} ×{r['visits']} · 首访 {r['first']} · "
-                         + (s.mineral if r.get("opened") else "矿样未鉴藏")
+                         + ("、".join(sorted(found[k])) if k in found else "矿样未鉴藏")
                          + (f" · {s.life}。{s.report}" if r.get("observed") else ""))
             if r.get("wonder"):
                 lines.append(f"  ★ {r['wonder']} · {s.find}")
         if region in c["stories"]:
             lines.append("那一页写完了。仍可复访，寻找未记录的景象。")
+        elif region in c.get("letters", {}):
+            lines.append(f"抽屉里有一封没拆的信。队伍在店时可用 unseal {region}，也可以继续做生意。")
         elif ready:
-            lines.append("纸上的路线已经连起来了。下趟带一枚原石回来。")
-        else:
-            lines.append(hint if region not in c["marks"] else "店里的那条线索已经记下了。")
-            lines.append("同一带至少三趟，走两处并留一次观察。也可把本地三站都观察一遍。")
+            lines.append("有人想看看这一带的新样本。下趟带一枚原石回来。")
+        elif seasoned(g, region) and sites >= 2:
+            if sites < 3:
+                lines.append("拼接旧地图时，发现还空着一块。")
+            elif photos < 2:
+                lines.append("Hazel 想把两处不同地点的观察底片放在一起比一比。")
+            elif region not in c["marks"] and photos < 3:
+                lines.append(hint + "也可以给最后一处补张底片。")
+            else:
+                lines.append("旧采样点值得再访。")
     return lines
 
 
@@ -222,8 +264,9 @@ def arrive(g, make_lot, faces):
     g.update(trip=None, camera="店内")
     c["crew"][name] += 1
     date = stamp(g["day"], g)
-    rec = c["records"].setdefault(site, dict(visits=0, first=date))
+    rec = c["records"].setdefault(site, dict(visits=0, first=date, first_day=g["day"]))
     rec["visits"] += 1
+    rec["last_day"] = g["day"]
     _, shift = forecast(g, site, t["launch"])
     key = f"{site}/{t['launch']}"
     peak = g["season"].endswith(s.best)
@@ -248,26 +291,39 @@ def arrive(g, make_lot, faces):
             g["notes"].append("Oliver 退回了一半船费。")
     else:
         k = "F" + str(g["day"])
-        weights = {"A": [9, 21, 43, 23, 4, 0], "B": [10, 27, 38, 21, 4, 0],
+        # 浅滩的便宜航线仍可收全当地矿种，常规取样较多小件。
+        regular = [9, 21, 43, 23, 4, 0]
+        if s.days == 3 and c.get("catalog_version"):
+            regular = [18, 31, 33, 15, 3, 0]
+        weights = {"A": regular, "B": [10, 27, 38, 21, 4, 0],
                    "C": [6, 13, 24, 33, 20, 4]}[way]
         # 先固定品级，再生成与品级相关的外皮提示。
         stone = make_lot(g, k, "shore", weights=weights, stream="deposit/" + site)
         cabinet.collect(g, t, s, len(faces) - len(cabinet.FACES), peak, shift)
         stone["fieldsite"] = site
+        minerals.generate(g, k, stone, site)
         g["stones"][k] = stone
         g["notes"].append(f"{name} 从{s.name}带回 {k}。还没敲开。")
     g["notes"].append("考察簿更新 · book")
     region = s.region
-    if region in c["stories"]:
+    if (empty or region in c["stories"] or region in c.get("letters", {})
+            or not evidence(g, region)[-1]):
         return
-    if not evidence(g, region)[-1] or empty:
-        g["notes"].append(REGIONS[region][1] if region not in c["marks"] else "簿页上还有空白，翻 book 看。")
-        return
+    c.setdefault("letters", {})[region] = t["launch"]
+    g["notes"].append(f"包裹下面压着一封来自{REGIONS[region][0]}的信。unseal {region} 拆封，或留着以后再读。")
+
+
+def unseal(g, region, faces):
+    """同一区域只保留一封信。拆信前不生成剧情状态，不占用店里的相机。"""
+    c = g["campaign"]
+    require(not g["trip"] and region in c.get("letters", {}) and region not in c["stories"],
+            "请等队伍回店后，按 book 中的编号拆信。")
+    launch_day = c["letters"].pop(region)
     if region == "mist":
         # 另一路径可凭全区观察领航。没有私藏时不伪造锚点或额外结局。
-        anchor = next((f"{k} · {faces[x['grade']][0]}" for k, x in g["stones"].items()
+        anchor = next((f"{k} · {minerals.label(x, faces)}" for k, x in g["stones"].items()
                        if x["state"] == "kept"), None)
-        voyage.offer(g, t["launch"], "B", anchor, invited=True)
+        voyage.offer(g, launch_day, "B", anchor, invited=True)
     elif region == "egypt":
         egypt.arrive(g)
     elif region == "shanhai":

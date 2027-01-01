@@ -29,6 +29,7 @@ def work(g):
 def settle(g):
     c = g["campaign"]
     c["work"] = 0
+    trade.rotate_want(g)
     if "branch" in c["buildings"]:
         sales = sum(1 for day, _, label in g["ledger"]
                     if day > g["day"] - 7 and label.startswith("成交 "))
@@ -39,8 +40,15 @@ def settle(g):
 
 def pieces(g):
     """同种同形只算一次，拆半不能凑两件。"""
-    return {(s.get("fieldsite"), s["grade"], trade.style(s))
-            for s in g["stones"].values() if s["state"] == "kept"}
+    # 同一品种只占一格，选一件切题的代表作。老标本按原图录编号合并。
+    result = {}
+    for s in g["stones"].values():
+        if s["state"] != "kept" or "fake" in s:
+            continue
+        name = s.get("mineral", {}).get("name", s["grade"])
+        if name not in result or trade.style(s) == topic(g)[1]:
+            result[name] = trade.style(s)
+    return result
 
 
 def variety(g):
@@ -57,8 +65,8 @@ def plans(g):
     lines += ["deed · 15000 点买下铺面，免周租。各项扩建不要求先买铺。",
               "auction 编号 · 交 90 点送拍已鉴藏、未挂牌的标本。按基价 85% 到 185% 竞拍，三成流拍。每周一次。",
               f"本季展题「{topic(g)[0]}」 · {trade.STYLES[topic(g)[1]]}。现有 {len(pieces(g))} 种展品。",
-              "exhibit · 取不同产地、品种或工艺的私藏办展。收入 300，每种切题展品另加 110，最多算 6 种。",
-              f"百物联展 · 私藏香料、贝壳、植物标本各至少一件，办展另收 150。已备 {len(variety(g))}/3 类。"]
+              "exhibit · 同一品种只选一件私藏参展，优先选切题的。收入 300，每种切题展品另加 110，最多算 6 种。",
+              f"百物联展 · 私藏香料、贝壳、植物标本各至少一件，办展另收 150。已备 {len(variety(g))} 类。"]
     return lines
 
 
@@ -72,7 +80,7 @@ def actions(g):
         cmds.append("exhibit")
     if g["cash"] >= 90 and c.get("auction") != week:
         cmds.extend("auction " + k for k, s in g["stones"].items()
-                    if s["state"] == "open" and not s.get("ask"))
+                    if s["state"] == "open" and "fake" not in s and not s.get("ask"))
     return cmds
 
 
@@ -87,7 +95,7 @@ def act(g, cmd, k, faces):
         trade.note(g, "木匠撤走了梯子。" + detail + "。")
     elif cmd == "exhibit":
         title, shape = topic(g)
-        n = sum(style == shape for _, _, style in pieces(g))
+        n = sum(style == shape for style in pieces(g).values())
         bonus = 150 if len(variety(g)) == len(cabinet.KINDS) else 0
         amount = 300 + 110 * min(n, 6) + bonus
         c["show"] = term(g["day"])

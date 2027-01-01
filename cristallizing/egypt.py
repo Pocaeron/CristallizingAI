@@ -2,6 +2,7 @@
 
 from .field import draw, pause, require, stamp, term
 from .themes import heading
+from .minerals import label
 
 SITE = "埃及 · 尼罗河西岸"
 ORIGIN = "日舟上的天平 · 幻想标本"
@@ -148,7 +149,7 @@ def papyrus(g, faces):
     def specimen(key):
         stone = stones[key]
         where = {"kept": "仍在抽屉里", "open": "摆在柜台上", "sold": "已随客人远行", "sent": "已经寄给门外的人"}
-        return f"「{faces[stone['grade']][0]}」{where[stone['state']]}。"
+        return f"「{label(stone, faces)}」{where[stone['state']]}。"
 
     if "M1" in stones:
         lines.append(heading("M1"))
@@ -178,10 +179,10 @@ def papyrus(g, faces):
     for key, stone in stones.items():
         if "words" in stone:
             where = {"kept": "抽屉里", "open": "柜台上", "sold": "客人手里", "sent": "收件人手里"}[stone["state"]]
-            lines.append(f"店主的字 · 「{stone['words']}」写在 {key}「{faces[stone['grade']][0]}」的卡背面，如今在{where}。")
+            lines.append(f"店主的字 · 「{stone['words']}」写在 {key}「{label(stone, faces)}」的卡背面，如今在{where}。")
     for key, stone in stones.items():
         if stone["state"] == "sent":
-            lines.append(f"寄出 · {stamp(stone['sent'], g)} 日，{key}「{faces[stone['grade']][0]}」"
+            lines.append(f"寄出 · {stamp(stone['sent'], g)} 日，{key}「{label(stone, faces)}」"
                          f"{'的' + stone['half'] + '半' if 'half' in stone else ''}离开了雾巷。没有收据。")
     for day, text in g.get("door", []):
         lines.append(f"门外 · {stamp(day, g)} 日，有人留了张字条。「{text}」")

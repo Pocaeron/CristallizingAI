@@ -150,8 +150,8 @@ class CabinetTest(TestCase):
             for cmd in ("new --seed test", "dispatch pine", "advance --days 7",
                         "resolve survey --choice D", "advance"):
                 cli(cmd)
-            self.assertIn("1/45", cli("cabinet"))
+            self.assertIn("已录 1 种", cli("cabinet"))
             self.assertIn("针叶谷", cli("card R4"))
-            self.assertIn("百物 1/3", cli("map"))
+            self.assertIn("百物 1 种", cli("map"))
             self.assertIn("R4", cli("actions"))
             self.assertIn("R4", render(view(load(Path(tmp, ".cristallizing", "shop.save.json")))))
