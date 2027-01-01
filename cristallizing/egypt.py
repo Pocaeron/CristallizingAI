@@ -44,9 +44,9 @@ def prompt(g):
     index = len(scale["moves"])
     name, weight = WEIGHTS[index]
     g["pending"] = SCALES[index]
-    remaining = "、".join(f"{label} {w}" for label, w in WEIGHTS[index:])
+    remaining = "、".join(f"{label} {w} 格" for label, w in WEIGHTS[index:])
     g["notes"] += [
-        f"秤况 · {tilt(scale['delta'])}。余下石码依次为{remaining}格。目标是两盘齐平。",
+        f"秤况 · {tilt(scale['delta'])}。余下石码依次为{remaining}。目标是两盘齐平。",
         f"这枚{name}重 {weight} 格。A 加在左盘　B 加在右盘　C 留在桌上。用过的石码本轮不能再动。",
     ]
 
@@ -141,7 +141,7 @@ def reply(g, c, offset):
 def papyrus(g, faces):
     """只为有记录的旅程落笔。既不计算进度，也不要求持有奖品。"""
     require(g["scenario"] == "shop", "纸莎草旅记只记录营业季。")
-    lines = ["旧港矿石店 · 纸莎草旅记", "开店第一天，摊主把三枚没敲开的石头搁在柜台上。"]
+    lines = [g.get("name", "奇珍事务所") + " · 纸莎草旅记", "开店第一天，摊主把三枚没敲开的石头搁在柜台上。"]
     stones = g["stones"]
 
     def specimen(key):

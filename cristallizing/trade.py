@@ -6,6 +6,17 @@ STYLES = {"natural": "天然裂面", "polish": "磨边", "ball": "球体", "wand
 FEES = {"polish": 35, "ball": 95, "wand": 70}
 STAFF = {"Iris": 90, "Vivian": 160}
 PATRONS = ("June", "Arlo", "Mira", "Leon", "Nina", "Theo")
+IRIS = {
+    True: {"锯齿边": "锯齿缝里露着一线色带，没断。值得一开。",
+           "薄皮": "皮薄，对着灯能透出一圈色带。值得一开。",
+           "石英细脉": "细脉一路通到里头，色带是连着的。值得一开。"},
+    False: {"锯齿边": "缝里灰扑扑的，没见色带。我会压低出价。",
+            "薄皮": "皮是薄，灯下一片死白。我会压低出价。",
+            "石英细脉": "细脉走到一半就断了。我会压低出价。"},
+}
+# 客人各有来意。只在接单前后提一句，不影响报价。
+REASONS = ("说要摆在钢琴上", "给女儿的自然课用", "想凑一对书挡", "送给下周出海的朋友",
+           "说候诊室的墙太白了", "说是输了一个赌", "要放进新搬的空书房", "替自家铺子的橱窗挑的")
 COMMANDS = ("accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire", "scout")
 
 
@@ -31,6 +42,12 @@ def opinion(g, k, s):
     return (s["grade"] >= 2) == (draw(g, "iris", k).random() < .85)
 
 
+def iris_says(skin, hint):
+    parts = skin.split(" · ")
+    lines = IRIS[bool(hint)]
+    return lines.get(parts[1] if len(parts) == 3 else "", lines["锯齿边"])
+
+
 def screened(g, k):
     return active(g, "Iris") or k in g.get("scouted", [])
 
@@ -52,7 +69,8 @@ def offers(g):
         code = f"W{week}{tag}"
         orders[code] = dict(name=name, style=shape, due=week * 7,
                             premium=premium + min(2, repeat) * 30, cap=cap,
-                            risk=max(5, risk - repeat * 5), previous=repeat)
+                            risk=max(5, risk - repeat * 5), previous=repeat,
+                            why=draw(g, "why", code).choice(REASONS))
     # 接下委托后，即使当晚同一个人又买了别的，原报价仍按签约时算。
     contract = current(g)
     if contract:
@@ -153,13 +171,14 @@ def act(g, cmd, k, faces, market, *, method=None, price=None, season=False):
         last = 28 if season else min(28, g["day"] + 6)
         post(g, -cost, k + (" 季约" if season else " 驻店"))
         g.setdefault("staff", {})[k] = last
-        note(g, f"{k} 驻店到 {last} 日，季末截约，不自动续费。")
+        note(g, f"{k} 签了季约，驻店到 28 日。" if season
+             else f"{k} 驻店到 {last} 日，到期不自动续约。")
     elif cmd == "scout":
         require(k in market and not screened(g, k) and g["cash"] >= 40,
                 "请选尚未看过的集市原石，预留 40 点。")
         post(g, -40, "Iris 看货 " + k)
         g.setdefault("scouted", []).append(k)
-        note(g, f"Iris 敲了敲 {k}。" + ("值得一开。" if opinion(g, k, market[k]) else "我会压低出价。"))
+        note(g, f"Iris 敲了敲 {k}。" + iris_says(market[k]["skin"], opinion(g, k, market[k])))
     else:
         s = g["stones"].get(k)
         require(s, "店里没有这件标本。")
@@ -305,12 +324,13 @@ def render(panel):
         lines.append("每周限接一单。逾期赔 80，买家反悔则石头退回，双方免赔。只收普通标本。")
     for code, o in panel["offers"].items():
         shape = STYLES[o["style"]] + ("（灰石除外）" if o["style"] == "natural" else "（须完好）")
-        lines.append(f"{code} · {o['name']} 要{shape} · 基价加 {o['premium']}，最高 {o['cap']} · "
+        why = "，" + o["why"] if o.get("why") else ""
+        lines.append(f"{code} · {o['name']} 要{shape}{why} · 基价加 {o['premium']}，最高 {o['cap']} · "
                      f"{o['due']} 日结束前交付 · 反悔率 {o['risk']}%")
         lines += [f"  {k} 可交付 {v} 点" for k, v in o["matches"].items()]
     if panel["trading"]:
-        lines += ["Iris 单件看货 40 / 驻店 90 · Vivian 多带一位客人 160 · 预付 7 天，最晚到 28 日。首周加 --season 签到季末，收三周费用。",
-                  "挂牌价可改，晚间达到标价自动出售。展柜只展私藏，多吸引一位客人。"]
+        lines += ["雇人 · Iris 看货单件 40，驻店一周 90 · Vivian 驻店一周 160，每晚多带一位客人。预付，最晚到 28 日。首周加 --season 可签到季末，收三周的钱。",
+                  "寄售 · 挂牌价随时可改，夜里有人肯出这个价就成交。展柜只摆私藏，每晚多引来一位客人。"]
     if panel["commands"]:
         lines.append("可选  " + "  /  ".join(panel["commands"]))
     return "\n".join(lines)

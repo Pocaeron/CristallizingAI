@@ -64,6 +64,13 @@ RELICS = tuple((e.mineral, e.detail, e.value) for e in BOOK) + (
 )
 
 
+SKETCHES = (
+    "{}的画像干了，眼睛还在转。",
+    "墨还没干，{}已经在纸上换了个姿势。",
+    "{}低头看了看自己的画像，往旁边让了半步。",
+)
+
+
 def arrive(g):
     g.setdefault("visited", []).append("shanhai")
     g["pending"] = "scroll"
@@ -196,7 +203,7 @@ def reply(g, c, offset):
     if c == "A":
         book["sample"] = index
     book["pages"].append(dict(index=index, found=True, sketch=c == "B"))
-    g["notes"].append(f"{e.mineral}已入匣。" if c == "A" else f"{e.beast}的画像干了，眼睛还在转。")
+    g["notes"].append(f"{e.mineral}已入匣。" if c == "A" else SKETCHES[pos].format(e.beast))
     turn(g, offset)
 
 

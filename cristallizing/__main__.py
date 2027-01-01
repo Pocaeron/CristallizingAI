@@ -11,9 +11,10 @@ import tempfile
 
 from . import crossings, egypt, journal, shanhai, trade, voyage
 from .field import require
-from .shop import FACES, RENT, SITES, act, actions, item, market, new_game, valid_origin, view
+from .shop import DEFAULT_NAME, FACES, RENT, SITES, act, actions, item, market, new_game, valid_origin, view
 
 READS = ("board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card")
+STATES = {"raw": "原石", "open": "已开", "kept": "私藏"}
 WRITES = trade.COMMANDS + ("batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close")
 
@@ -25,6 +26,7 @@ def parser():
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
+    p.add_argument("--name", help="new 时给店起名，最多 20 个字，默认「奇珍事务所」")
     p.add_argument("--scenario", choices=["shop", "letter"], help="new 可选一季营业或雾湾岛回电")
     p.add_argument("--days", type=int, help="advance 或 batch 最多推进天数")
     p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
@@ -72,6 +74,7 @@ def validate(g):
     require(g["scenario"] in ("shop", "letter") and 1 <= g["day"] <= 28, "存档日期或剧本错误。")
     require(sum(row[1] for row in g["ledger"]) == g["cash"], "账本与余额不一致。")
     require(isinstance(g["receipts"], dict) and isinstance(g["notes"], list), "存档缺少有效记录。")
+    require("name" not in g or valid_name(g["name"]), "店名有误。")
     for s in g["stones"].values():
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
@@ -86,6 +89,10 @@ def validate(g):
     if g.get("display"):
         require(g["stones"][g["display"]]["state"] == "kept", "展柜须为私藏。")
     return g
+
+
+def valid_name(name):
+    return isinstance(name, str) and 0 < len(name) <= 20 and name == name.strip() and name.isprintable()
 
 
 def read(g, cmd, key):
@@ -104,9 +111,13 @@ def read(g, cmd, key):
     if cmd == "actions":
         return {"actions": actions(g)}
     if cmd == "card":
-        require(key in g["stones"] and g["stones"][key]["state"] not in ("raw", "sealed_sale"), "只可查看已开标本。")
+        require(key in g["stones"], "店里没有这件标本。用 status 看编号。")
+        state = g["stones"][key]["state"]
+        require(state != "raw", "原封的石头还没有标本卡。先 open 敲开它。")
+        require(state != "sealed_sale", "这枚是原封卖出的，里面是什么已经查不到了。")
         s = item(g, key)
-        return {"card": f"奇珍事务所  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}"}
+        shop = g.get("name", DEFAULT_NAME)
+        return {"card": f"{shop}  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}"}
     return view(g)
 
 
@@ -119,7 +130,9 @@ def run(args):
     else:
         require(bool(key) == (cmd in trade.COMMANDS or cmd in ("workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
                 "请检查命令是否需要标本或事件编号。")
-    require(cmd == "new" or (args.seed is None and args.scenario is None), "种子和剧本只用于 new。")
+    require(cmd == "new" or (args.seed is None and args.scenario is None and args.name is None),
+            "种子、剧本和店名只用于 new。")
+    require(args.name is None or valid_name(args.name), "店名请用 1 至 20 个字，不含换行。")
     require(cmd in ("advance", "batch") or args.days is None, "只有 advance 和 batch 接受 --days。")
     require((cmd == "cut") == (args.style is not None), "加工请用 cut 编号 --style polish、ball 或 wand。")
     require((cmd == "list") == (args.price is not None), "挂牌请用 list 编号 --price 标价。")
@@ -133,7 +146,7 @@ def run(args):
     with writer(path):
         if cmd == "new":
             require(not path.exists(), "已有存档。请用 --save 另选新路径。")
-            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "shop")
+            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "shop", args.name)
             result = view(g)
         else:
             previous = path.read_text(encoding="utf-8")
@@ -182,7 +195,7 @@ def render(data):
                          + [f"结余 {data['cash']} 点"])
     lines = []
     if "day" in data:
-        lines.append(f"奇珍事务所  /  {data['season']} {data['day']} 日  ·  {data['cash']} 点  ·  v{data['revision']}")
+        lines.append(f"{data.get('name', DEFAULT_NAME)}  /  {data['season']} {data['day']} 日  ·  {data['cash']} 点  ·  v{data['revision']}")
         if "heading" in data:
             lines.append(data["heading"])
         lines += data["notes"]
@@ -217,7 +230,7 @@ def render(data):
                 extra += " 展柜非卖品"
             if "offer" in s:
                 extra += f"  报价 {s['offer']}"
-            lines.append(f"店内  {s['id']}  {label}  {s['state']}  {extra}".rstrip())
+            lines.append(f"店内  {s['id']}  {label}  {STATES.get(s['state'], s['state'])}  {extra}".rstrip())
         lines += data.get("journal", [])
     if data["actions"]:
         lines.append("可选  " + "  /  ".join(data["actions"]))

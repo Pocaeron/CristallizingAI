@@ -14,6 +14,26 @@ FACES = (
     ("潮声剧场", "向光举起，层层半透明阶梯一直通到一弯银色水线。", 6600),
 )
 ORDINARY_COUNT = len(FACES)
+# 同一种石头敲开来不会一模一样。每枚按编号固定取一句，标本卡与开石时一致。
+GLIMPSES = (
+    ("从头到尾都是实的。断面平平整整，像一块切开的冷馒头。",
+     "锤子弹了回来。灰底上只有一粒针尖大的亮点。"),
+    ("一层细晶铺满洞壁，指腹蹭过去沙沙地响。",
+     "晶粒小得分不出棱角，斜着看才一片一片亮起来。"),
+    ("洞壁是洗过的浅蓝，越往里越淡，最深处几乎是白的。",
+     "一圈浅蓝的纹绕着空腔，像雨停后檐下的水印。"),
+    ("墨蓝的洞里一圈套一圈，最小的那圈只有针眼大。",
+     "外皮是晒旧的赭色。洞底很黑，几枚白环像远处的舷灯。"),
+    ("一边一枚乳白的圆。合上时轻轻响一声，分不清是哪一枚碰了哪一枚。",),
+    (),
+)
+CHORES = (
+    "给旧标本补好标签，收到 120 点。",
+    "把一抽屉没名字的碎料重新称了一遍，收到 120 点。",
+    "旧标本按产地重新排了架，收到 120 点。",
+    "替隔壁钟表铺擦了一下午石英片，收到 120 点。",
+)
+DEFAULT_NAME = "奇珍事务所"
 FACES += voyage.RELICS
 CROSSING_OFFSET = len(FACES)
 FACES += crossings.RELICS
@@ -40,14 +60,25 @@ def valid_origin(source, grade):
     return source == "duat" and grade < len(FACES)
 
 
+def glimpse(g, k, s):
+    """开石所见。幻想标本只有一种样子，普通石按编号取一句。"""
+    face, detail, _ = FACES[s["grade"]]
+    if s["grade"] < ORDINARY_COUNT:
+        lines = (detail,) + GLIMPSES[s["grade"]]
+        detail = lines[draw(g, "glimpse", k).randrange(len(lines))]
+    return face, detail
+
+
 def rent_day(g):
     return ((g["day"] - 1) // 7 + 1) * 7
 
 
-def new_game(seed, scenario):
+def new_game(seed, scenario, name=None):
     g = dict(version=1, revision=0, seed=seed, scenario=scenario, season="秋",
              phase="shop", day=1, cash=0, ledger=[], receipts={}, notes=[],
              journal=[], stones={}, pending=None, trip=None, camera="店内")
+    if name:
+        g["name"] = name
     if scenario == "letter":
         start_letter(g)
     else:
@@ -92,7 +123,7 @@ def quote(g, s):
 
 def item(g, k):
     s = g["stones"][k]
-    face, detail, _ = FACES[s["grade"]]
+    face, detail = glimpse(g, k, s)
     row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
     if s["state"] not in ("raw", "sealed_sale"):
         row.update(name=face, detail=detail)
@@ -110,7 +141,7 @@ def item(g, k):
     elif s.get("seen"):
         row["vision"] = face
     elif s["checked"]:
-        row["Iris"] = ("见到连续色带，值得一开。" if s["hint"] else "没看见色带，我会压低出价。")
+        row["Iris"] = trade.iris_says(s["skin"], s["hint"])
     if s["state"] == "raw" and g["phase"] in ("shop", "closing"):
         row["offer"] = quote(g, s)
     return row
@@ -177,6 +208,7 @@ STORY = {stage: key for key, stages in (
 def view(g):
     data = {k: g[k] for k in ("season", "day", "phase", "revision", "cash", "pending",
                               "camera", "notes")}
+    data["name"] = g.get("name", DEFAULT_NAME)
     if g["pending"] in STORY:
         data["heading"] = heading(STORY[g["pending"]])
     if g["scenario"] == "letter":
@@ -210,8 +242,21 @@ def view(g):
 
 def close(g):
     g["phase"] = "end"
-    kept = sum(s["state"] == "kept" for s in g["stones"].values())
-    g["notes"].append(f"秋季打烊。结余 {g['cash']}，私人藏品 {kept} 件。用 card 编号重看标本。")
+    kept = [k for k, s in g["stones"].items() if s["state"] == "kept"]
+    g["notes"].append(f"秋季打烊。结余 {g['cash']}，私人藏品 {len(kept)} 件。")
+    shown = g.get("display")
+    if shown:
+        g["notes"].append(f"灯一盏一盏关掉。展柜里的「{FACES[g['stones'][shown]['grade']][0]}」留到了最后。")
+    elif kept:
+        last = FACES[g["stones"][kept[-1]]["grade"]][0]
+        g["notes"].append(f"你把抽屉一格一格推回去。最外面那格放着「{last}」。")
+    elif g["cash"] >= 3000:
+        g["notes"].append("柜台擦干净了，一件没留。账是平的，抽屉是空的。")
+    else:
+        g["notes"].append("柜台空了，抽屉也空了。招牌还挂在门上。")
+    if g["cash"] < 0:
+        g["notes"].append("账上还欠着租。房东在门缝里塞了张条子，说开春再算。")
+    g["notes"].append("用 card 编号重看标本，journal 看账，papyrus 读这一季的旅记。")
 
 
 def day_passes(g):
@@ -221,13 +266,13 @@ def day_passes(g):
     stopped = trade.evening(g, FACES)
     if g["day"] % 7 == 0:
         post(g, -RENT, "周租")
-        g["notes"].append(f"扣除周租 {RENT}。")
+        g["notes"].append(f"房东来过了，收走周租 {RENT}。")
         if g["cash"] < 0:
-            g["notes"].append("已欠租。可接 work 整理旧标本，或卖出已开石料。")
+            g["notes"].append("这周的租欠下了。可以 work 整理旧标本，或者卖掉已开的石头。")
     if g["day"] == 28:
         if any(s["state"] in ("raw", "open") for s in g["stones"].values()):
             g["phase"] = "closing"
-            g["notes"].append("秋季最后一次结账。可以卖出或留下存货，输入 close 打烊。")
+            g["notes"].append("秋季最后一晚。柜台上的货，卖掉或锁进抽屉都行，收拾完用 close 打烊。")
         else:
             close(g)
         return
@@ -245,7 +290,7 @@ def day_passes(g):
         if source:
             key = "F" + str(g["day"])
             g["stones"][key] = lot(g, key, source)
-            g["notes"].append(f"{key} 已入库，等待开石。")
+            g["notes"].append(f"{key} 进了库房，还没开。")
         if site == "egypt":
             egypt.arrive(g)
             return grew or stopped
@@ -332,7 +377,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 post(g, -650, "租艇")
             g["trip"]["route"] = choice
             g["pending"] = None
-            g["notes"].append(f"已回电 {choice}。明天回船。")
+            g["notes"].append("已回电 A。Hazel 说好，明天按期回船。" if choice == "A"
+                              else "已回电 B。小艇今晚进潮沟，明天回船。")
             if choice == "B" and "voyage" not in g:
                 g["notes"].append("附言 · 老船长说，想让远处的船认得家，店里总得有件舍不得卖的东西。")
         return
@@ -368,7 +414,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         return
     if cmd == "work":
         post(g, 120, "整理旧标本")
-        g["notes"].append("给旧标本补好标签，收到 120 点。")
+        g["notes"].append(CHORES[draw(g, "chore", g["day"]).randrange(len(CHORES))])
     elif cmd == "dispatch":
         post(g, -1100, "Finn 与 Hazel 三日短约含往返")
         g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key))
@@ -379,7 +425,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
             s.update(checked=True, hint=trade.opinion(g, key, s))
         post(g, -s["price"], "买入 " + key)
         g["stones"][key] = s
-        g["notes"].append(f"{key} 已收货。" + ("已附 Iris 意见。" if s["checked"] else "可请 Iris 鉴定，或直接开石。"))
+        g["notes"].append(f"{key} 进店了。" + ("Iris 的意见夹在包纸里。" if s["checked"] else "可请 Iris 鉴定，或直接开石。"))
     else:
         s = g["stones"][key]
         if cmd == "sight":
@@ -394,7 +440,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         elif cmd == "open":
             post(g, -20, "开石 " + key)
             s["state"] = "open"
-            g["notes"].append(f"{key} · " + "　".join(FACES[s["grade"]][:2]))
+            g["notes"].append(f"{key} · " + "　".join(glimpse(g, key, s)))
         else:
             if cmd == "sell":
                 price = quote(g, s)
