@@ -1,5 +1,6 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
+from . import voyage
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 FACES = (
@@ -10,7 +11,9 @@ FACES = (
     ("双月", "两片裂面各托着一枚乳白小球，恰好能合回去。", 2750),
     ("潮声剧场", "向光举起，层层半透明阶梯一直通到一弯银色水线。", 6600),
 )
-SOURCES = {"market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+ORDINARY_COUNT = len(FACES)
+FACES += voyage.RELICS
+SOURCES = {"ithaca": voyage.PORT, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
 
 
 def new_game(seed, scenario):
@@ -58,6 +61,8 @@ def item(g, k):
     row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
     if s["state"] not in ("raw", "sealed_sale"):
         row.update(name=face, detail=detail)
+        if "inscription" in s:
+            row["detail"] += "　" + s["inscription"]
         if s["state"] == "open" and g["phase"] in ("shop", "closing"):
             row["offer"] = quote(g, s)
     elif s["checked"]:
@@ -76,6 +81,8 @@ def actions(g):
                 for sale in sales if sale or choice != "C"]
     if g["phase"] == "spring":
         return ["epilogue"]
+    if g["pending"] in voyage.STAGES:
+        return [f"resolve {g['pending']} --choice {c}" for c in voyage.choices(g)]
     if g["pending"] == "tide":
         return ["resolve tide --choice A"] + (["resolve tide --choice B"] if g["cash"] >= 650 else [])
     cmds = ["advance --days 1"]
@@ -145,11 +152,15 @@ def day_passes(g):
         return
     g["day"] += 1
     if g["trip"] and g["day"] == g["trip"]["launch"] + 3:
+        team = g["trip"]
         source = land(g)
         if source:
             key = "F" + str(g["day"])
             g["stones"][key] = lot(g, key, source)
             g["notes"].append(f"{key} 已入库，等待开石。")
+        anchor = next((f"{k} · {FACES[s['grade']][0]}" for k, s in g["stones"].items()
+                       if s["state"] == "kept"), None)
+        voyage.offer(g, team["launch"], team["route"], anchor)
     check_camp(g)
 
 
@@ -160,6 +171,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(key and key == g["pending"], "待决事件编号不符。")
         if key == "E18":
             letter_reply(g, choice, sale, unlock, observe)
+        elif key in voyage.STAGES:
+            require(not (sale or unlock or observe), "海上电报只接受 --choice。")
+            voyage.reply(g, choice, ORDINARY_COUNT)
         else:
             require(not (sale or unlock or observe), "潮沟没有这些交易选项。")
             require(choice in ("A", "B"), "潮沟只能选 A 或 B。")
@@ -169,6 +183,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
             g["trip"]["route"] = choice
             g["pending"] = None
             g["notes"].append(f"已回电 {choice}。明天回船。")
+            if choice == "B" and "voyage" not in g:
+                g["notes"].append("附言 · 老船长说，想让远处的船认得家，店里总得有件舍不得卖的东西。")
         return
     require(not g["pending"], "请先回复电报。")
     require(not (sale or choice or observe), "仅 resolve 接受回电选项。")

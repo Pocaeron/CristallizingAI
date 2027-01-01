@@ -125,7 +125,7 @@ class GameTest(TestCase):
         self.assertFalse(view(a)["actions"])
 
     def test_recovery(self):
-        self.play("new")
+        self.play("new --seed blue")
         self.play("dispatch")
         self.play("advance")
         self.play("resolve tide --choice B")

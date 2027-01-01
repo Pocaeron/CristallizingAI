@@ -9,8 +9,9 @@ import secrets
 import sys
 import tempfile
 
+from . import voyage
 from .field import require
-from .shop import act, actions, item, new_game, view
+from .shop import FACES, ORDINARY_COUNT, act, actions, item, new_game, view
 
 READS = ("status", "actions", "ledger", "card")
 WRITES = ("buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
@@ -68,8 +69,9 @@ def validate(g):
     require(sum(row[1] for row in g["ledger"]) == g["cash"], "账本与余额不一致。")
     require(isinstance(g["receipts"], dict) and isinstance(g["notes"], list), "存档缺少有效记录。")
     for s in g["stones"].values():
-        require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] <= 5,
+        require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
+        require((s["source"] == "ithaca") == (s["grade"] >= ORDINARY_COUNT), "标本产地与编号不符。")
     return g
 
 
@@ -138,6 +140,9 @@ def render(data):
         lines += data["notes"]
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
+        if data["pending"] in voyage.STAGES:
+            lines.append("回电  " + "  /  ".join(data["actions"]))
+            return "\n".join(lines)
         if "market" in data:
             lines.append(f"租金 240 于 {data['rent_day']} 日收取  ·  相机 / {data['camera']}")
             lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  出海 −1100")
