@@ -82,14 +82,36 @@ class CopyTest(TestCase):
             self.assertTrue(all(line.endswith("值得一开。" if hint else "我会压低出价。") for line in lines))
         self.assertEqual(trade.iris_says("海雾未干 · 手写提货单", True), trade.IRIS[True]["锯齿边"])
 
-    def test_orders_carry_a_reason_and_keep_it(self):
+    def test_orders_carry_the_patrons_own_reason(self):
         self.do("new --seed demo")
         board = self.do("board")
-        reasons = {code: o["why"] for code, o in board["offers"].items()}
-        self.assertTrue(all(why in trade.REASONS for why in reasons.values()))
-        self.assertIn(reasons["W1A"], render(board))
+        for code, o in board["offers"].items():
+            with self.subTest(code=code):
+                self.assertEqual(o["why"], trade.PEOPLE[o["name"]]["why"][0])
+                self.assertIn(o["why"], render(board))
+        first = board["offers"]["W1A"]
         self.do("accept W1A")
-        self.assertEqual(self.do("board")["offers"]["W1A"]["why"], reasons["W1A"])
+        self.assertEqual(self.do("board")["offers"]["W1A"]["why"], first["why"])
+
+    def test_every_patron_has_a_full_thread(self):
+        self.assertEqual(set(trade.PEOPLE), set(trade.PATRONS))
+        lines = [line for p in trade.PEOPLE.values() for line in p["why"] + p["visits"]]
+        self.assertEqual(len(lines), len(set(lines)))
+        for person in trade.PEOPLE.values():
+            self.assertEqual((len(person["why"]), len(person["visits"])), (3, 4))
+
+    def test_regular_says_each_line_once(self):
+        self.do("new --seed demo")
+        name = self.do("board")["offers"]["W1A"]["name"]
+        self.do("accept W1A")
+        self.do("buy G1")
+        self.do("open G1")
+        sold = render(self.do("deliver G1"))
+        self.assertIn(trade.PEOPLE[name]["visits"][0], sold)
+        game = {"day": 1, "cash": 0, "ledger": [], "notes": [], "patrons": {name: 4},
+                "stones": {"G9": {"state": "open", "grade": 1}}}
+        trade.record_sale(game, "G9", 100, name)
+        self.assertEqual(len(game["notes"]), 1)
 
     def test_closing_scene_depends_on_what_was_kept(self):
         self.do("new --seed 7")
@@ -99,12 +121,17 @@ class CopyTest(TestCase):
         self.do("show G1")
         for _ in range(4):
             last = self.do("batch --days 7")
-        self.assertEqual(last["phase"], "end")
+        if last["phase"] == "closing":
+            last = self.do("close")
         text = render(last)
         self.assertIn("展柜里的「", text)
+        self.assertIn("春天的租约还没签", text)
         self.assertIn("papyrus", text)
         self.save.unlink()
         self.do("new --seed 8")
         for _ in range(4):
             last = self.do("batch --days 7")
-        self.assertIn("抽屉是空的", render(last))
+        self.assertEqual((last["phase"], last["cash"]), ("closing", 5400))
+        self.assertIn("房东问明年春天还开不开", render(last))
+        self.assertEqual(last["actions"], ["close", "renew"])
+        self.assertIn("抽屉是空的", render(self.do("close")))

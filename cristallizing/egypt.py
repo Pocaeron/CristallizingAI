@@ -174,6 +174,14 @@ def papyrus(g, faces):
         lines.append(heading("E1"))
         lines += [f"尼罗河 · 秋 {log['day']} 日。秤上记着{'，再称时'.join(log['readings'])}。",
                   log["ending"] + specimen("E1")]
+    for key, stone in stones.items():
+        if "words" in stone:
+            where = {"kept": "抽屉里", "open": "柜台上", "sold": "客人手里"}[stone["state"]]
+            lines.append(f"店主的字 · 「{stone['words']}」写在 {key}「{faces[stone['grade']][0]}」的卡背面，如今在{where}。")
     if g["phase"] == "end":
         lines.append("季末。关灯前，Hazel 在页脚补画了一扇朝街开的门。")
+        if g.get("lease") == "deed":
+            lines.append("门楣上多了一行小字，是 Finn 的笔迹。「自家的」。")
+        elif g.get("lease") == "renew":
+            lines.append("门上贴着房东的条子。「开春见」。")
     return {"papyrus": lines}

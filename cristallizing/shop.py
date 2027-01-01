@@ -5,6 +5,10 @@ from .themes import heading
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 RENT = 240
+# 钱的去处。春租让店开到明年，房契让这条街上少一个房东。两样都只在本季结清。
+SPRING_RENT = 2400
+DEED = 13000
+LINE = 40
 FACES = (
     ("实心灰石", "敲了半天，只露出一道短短的白脉。", 45),
     ("白砂糖", "小晶簇密密挤着，像刚撒上去的糖。", 220),
@@ -67,6 +71,24 @@ def glimpse(g, k, s):
         lines = (detail,) + GLIMPSES[s["grade"]]
         detail = lines[draw(g, "glimpse", k).randrange(len(lines))]
     return face, detail
+
+
+def deed_cost(g):
+    return DEED - (SPRING_RENT if g.get("lease") == "renew" else 0)
+
+
+def redeem_cost(g, k):
+    """赎回价是当初成交价的两倍。旧存档没记成交价，就从流水里找。"""
+    s = g["stones"][k]
+    paid = s.get("sold_for")
+    if paid is None:
+        paid = next((n for _, n, desc in reversed(g["ledger"]) if desc == "成交 " + k), 0)
+    return max(200, paid * 2)
+
+
+def valid_words(text):
+    return (isinstance(text, str) and 0 < len(text) <= LINE and text == text.strip()
+            and text.isprintable() and "「" not in text and "」" not in text)
 
 
 def rent_day(g):
@@ -136,6 +158,8 @@ def item(g, k):
             row["display"] = True
         if "inscription" in s:
             row["detail"] += "　" + s["inscription"]
+        if "words" in s:
+            row["words"] = s["words"]
         if s["state"] == "open" and not s.get("ask") and g["phase"] in ("shop", "closing"):
             row["offer"] = quote(g, s)
     elif s.get("seen"):
@@ -190,11 +214,21 @@ def actions(g):
                 cmds.append("open " + k)
         elif s["state"] == "open" and not s.get("ask"):
             cmds.extend(["sell " + k, "keep " + k])
-        elif s["state"] == "kept" and g.get("display") != k:
-            cmds.append("release " + k + " --unlock")
+        elif s["state"] == "kept":
+            if g.get("display") != k:
+                cmds.append("release " + k + " --unlock")
+            if "words" not in s:
+                cmds.append("inscribe " + k)
+        elif s["state"] == "sold" and not s.get("redeemed") and cash >= redeem_cost(g, k):
+            cmds.append("redeem " + k)
+    if not g.get("lease") and cash >= SPRING_RENT:
+        cmds.append("renew")
+    if g.get("lease") != "deed" and cash >= deed_cost(g):
+        cmds.append("deed")
     if g["phase"] == "closing":
         hide = ["hide " + g["display"]] if g.get("display") else []
-        return ["close"] + hide + [c for c in cmds if c.startswith(("keep ", "release ", "sell "))]
+        last = ("keep ", "release ", "sell ", "inscribe ", "redeem ", "renew", "deed")
+        return ["close"] + hide + [c for c in cmds if c.startswith(last)]
     return cmds
 
 
@@ -220,6 +254,8 @@ def view(g):
             data["sight"] = g["sight"]
         if "due" in g.get("buried", {}):
             data["seed_due"] = g["buried"]["due"]
+        if g.get("lease") or g["phase"] == "closing" or (g["phase"] == "shop" and g["day"] >= 22):
+            data["lease"] = dict(state=g.get("lease"), renew=SPRING_RENT, deed=deed_cost(g))
         if g["phase"] == "shop":
             data["rent_day"] = rent_day(g)
             lots = market(g)
@@ -256,6 +292,10 @@ def close(g):
         g["notes"].append("柜台空了，抽屉也空了。招牌还挂在门上。")
     if g["cash"] < 0:
         g["notes"].append("账上还欠着租。房东在门缝里塞了张条子，说开春再算。")
+    g["notes"].append({
+        "deed": "房契压在收银机底下。明年春天，没有人来收租了。",
+        "renew": "春租已经付过。开春第一天，门铃照旧会响。",
+    }.get(g.get("lease"), "春天的租约还没签。招牌先留在门上，看开春是谁来摘。"))
     g["notes"].append("用 card 编号重看标本，journal 看账，papyrus 读这一季的旅记。")
 
 
@@ -270,9 +310,14 @@ def day_passes(g):
         if g["cash"] < 0:
             g["notes"].append("这周的租欠下了。可以 work 整理旧标本，或者卖掉已开的石头。")
     if g["day"] == 28:
-        if any(s["state"] in ("raw", "open") for s in g["stones"].values()):
+        stock = any(s["state"] in ("raw", "open") for s in g["stones"].values())
+        undecided = not g.get("lease") and g["cash"] >= SPRING_RENT
+        if stock or undecided:
             g["phase"] = "closing"
-            g["notes"].append("秋季最后一晚。柜台上的货，卖掉或锁进抽屉都行，收拾完用 close 打烊。")
+            if stock:
+                g["notes"].append("秋季最后一晚。柜台上的货，卖掉或锁进抽屉都行，收拾完用 close 打烊。")
+            if undecided:
+                g["notes"].append(f"房东问明年春天还开不开。春租 {SPRING_RENT}，renew 签下，或者直接 close。")
         else:
             close(g)
         return
@@ -350,7 +395,7 @@ def batch(g, days, budget):
 
 
 def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1,
-        method=None, price=None, budget=None, season=False):
+        method=None, price=None, budget=None, season=False, text=None):
     """在调用者提供的工作副本上执行。失败由调用者丢弃副本。"""
     require(g["phase"] != "end", "这局已结束。用另一个 --save 开新局。")
     if cmd == "resolve":
@@ -405,9 +450,52 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         return
     require(cmd != "board", "请用只读指令查看柜台。")
     name = cmd + (" " + key if key else "") + (" --unlock" if unlock else "")
+    if cmd == "inscribe":
+        s = g["stones"].get(key)
+        require(s and s["state"] == "kept", "寄语只写给锁在抽屉里的私藏。先 keep。")
+        require("words" not in s, "这张卡背面已经写过了。墨干了，改不了。")
+        require(valid_words(text), f"请用 --text 写一句话，{LINE} 个字以内，不换行，不用直角引号。")
+    elif cmd == "redeem":
+        s = g["stones"].get(key)
+        require(s and s["state"] == "sold", "只能赎回敲开后卖出的标本。原封卖掉的找不回来。")
+        require(not s.get("redeemed"), "这件已经赎回过一次。再卖出去，就真的走了。")
+        require(g["cash"] >= redeem_cost(g, key), f"赎回 {key} 要 {redeem_cost(g, key)} 点，店里不够。")
+    elif cmd == "renew":
+        require(not g.get("lease"), "春天的事已经定了。")
+        require(g["cash"] >= SPRING_RENT, f"春租要 {SPRING_RENT} 点，店里不够。")
+    elif cmd == "deed":
+        require(g.get("lease") != "deed", "房契已经在你手里了。")
+        require(g["cash"] >= deed_cost(g), f"买下铺面要 {deed_cost(g)} 点，店里不够。")
     require(name in actions(g), "当前不能这样操作，请看 actions。私人藏品须先 release 编号 --unlock。")
     if cmd == "close":
         close(g)
+        return
+    if cmd == "inscribe":
+        g["stones"][key]["words"] = text
+        g["notes"].append(f"你在 {key} 的标本卡背面写了一句。墨干了就改不了。")
+        return
+    if cmd == "redeem":
+        s = g["stones"][key]
+        cost = redeem_cost(g, key)
+        post(g, -cost, "赎回 " + key)
+        who = s.get("buyer")
+        g["notes"].append(
+            f"{who} 想了很久，把 {key} 包回原来那张纸里。你付了 {cost} 点，是当初的两倍。" if who else
+            f"你在集市尽头找到了收走 {key} 的行商。他开口要 {cost} 点，一点不让。")
+        g["notes"].append(f"{key} 回来了，锁进私人抽屉。下回再卖出去，就赎不回来了。")
+        s.update(state="kept", redeemed=True)
+        return
+    if cmd == "renew":
+        post(g, -SPRING_RENT, "春季租约")
+        g["lease"] = "renew"
+        g["notes"].append(f"春天的租约签好了，付了 {SPRING_RENT} 点。房东把钥匙推回给你，说开春见。")
+        return
+    if cmd == "deed":
+        cost = deed_cost(g)
+        post(g, -cost, "买下铺面")
+        g["lease"] = "deed"
+        g["notes"].append(f"房契上写的是「{g.get('name', DEFAULT_NAME)}」。房东把 {cost} 点数了两遍，"
+                          "说这条街上头一回有铺子把自己买了下来。")
         return
     if cmd == "epilogue":
         letter_day(g)
@@ -446,7 +534,11 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 price = quote(g, s)
                 post(g, price, "成交 " + key)
                 s["state"] = "sealed_sale" if s["state"] == "raw" else "sold"
+                s["sold_for"] = price
+                s.pop("buyer", None)
                 g["notes"].append(f"{key} 成交，收到 {price} 点。")
+                if s.get("words"):
+                    g["notes"].append(trade.GONE)
             else:
                 s["state"] = "kept" if cmd == "keep" else "open"
                 g["notes"].append(f"{key} 已" + ("锁进抽屉。" if cmd == "keep" else "放回柜台。"))

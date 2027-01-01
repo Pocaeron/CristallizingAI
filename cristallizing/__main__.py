@@ -16,7 +16,7 @@ from .shop import DEFAULT_NAME, FACES, RENT, SITES, act, actions, item, market, 
 READS = ("board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card")
 STATES = {"raw": "原石", "open": "已开", "kept": "私藏"}
 WRITES = trade.COMMANDS + ("batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
-          "advance", "resolve", "epilogue", "close")
+          "advance", "resolve", "epilogue", "close", "inscribe", "redeem", "renew", "deed")
 
 
 def parser():
@@ -32,6 +32,7 @@ def parser():
     p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
     p.add_argument("--style", choices=trade.FEES, help="cut 加工方式")
     p.add_argument("--price", type=int, help="list 寄售标价")
+    p.add_argument("--text", help="inscribe 写在标本卡背面的一句话，40 个字以内")
     p.add_argument("--budget", type=int, help="batch 授权驻店 Iris 买一件的上限")
     p.add_argument("--choice", choices=["A", "B", "C"])
     p.add_argument("--sell", choices=["B17.left", "B17.pair"])
@@ -75,6 +76,7 @@ def validate(g):
     require(sum(row[1] for row in g["ledger"]) == g["cash"], "账本与余额不一致。")
     require(isinstance(g["receipts"], dict) and isinstance(g["notes"], list), "存档缺少有效记录。")
     require("name" not in g or valid_name(g["name"]), "店名有误。")
+    require(g.get("lease") in (None, "renew", "deed"), "租约记录有误。")
     for s in g["stones"].values():
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
@@ -82,6 +84,9 @@ def validate(g):
         if "ask" in s:
             require(s["state"] == "open" and isinstance(s["ask"], int) and 1 <= s["ask"] <= 99999,
                     "挂牌状态有误。")
+        if "words" in s:
+            require(s["state"] in ("open", "sold", "kept") and isinstance(s["words"], str)
+                    and 0 < len(s["words"]) <= 40, "寄语记录有误。")
         if "finish" in s:
             require(s["state"] in ("open", "sold", "kept") and "price" in s
                     and s["finish"]["style"] in trade.FEES and s["finish"]["value"] > 0, "加工记录有误。")
@@ -117,7 +122,8 @@ def read(g, cmd, key):
         require(state != "sealed_sale", "这枚是原封卖出的，里面是什么已经查不到了。")
         s = item(g, key)
         shop = g.get("name", DEFAULT_NAME)
-        return {"card": f"{shop}  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}"}
+        words = f"\n寄语 · 「{s['words']}」" if "words" in s else ""
+        return {"card": f"{shop}  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}{words}"}
     return view(g)
 
 
@@ -128,7 +134,7 @@ def run(args):
     elif cmd == "dispatch":
         require(key is None or key in SITES, "未知考察站。")
     else:
-        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
+        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem")),
                 "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None and args.name is None),
             "种子、剧本和店名只用于 new。")
@@ -136,6 +142,7 @@ def run(args):
     require(cmd in ("advance", "batch") or args.days is None, "只有 advance 和 batch 接受 --days。")
     require((cmd == "cut") == (args.style is not None), "加工请用 cut 编号 --style polish、ball 或 wand。")
     require((cmd == "list") == (args.price is not None), "挂牌请用 list 编号 --price 标价。")
+    require((cmd == "inscribe") == (args.text is not None), "寄语请用 inscribe 编号 --text 一句话。")
     require(cmd == "hire" or not args.season, "只有 hire 可签季约。")
     require(cmd == "batch" or args.budget is None, "采购预算仅用于 batch。")
     require(cmd == "resolve" or not (args.choice or args.sell or args.observe), "回电参数仅供 resolve 使用。")
@@ -154,7 +161,8 @@ def run(args):
             opts = dict(choice=args.choice, sale=args.sell, unlock=args.unlock,
                         observe=args.observe, days=args.days if args.days is not None else 1)
             # 保持旧命令的收据签名兼容。
-            for field, v in (("method", args.style), ("price", args.price), ("budget", args.budget)):
+            for field, v in (("method", args.style), ("price", args.price), ("budget", args.budget),
+                             ("text", args.text)):
                 if v is not None:
                     opts[field] = v
             if args.season:
@@ -219,6 +227,11 @@ def render(data):
             lines.append(f"透视剩余 {data['sight']} 次")
         if "seed_due" in data:
             lines.append(f"种子将在 {data['seed_due']} 日醒来")
+        if "lease" in data:
+            lease = data["lease"]
+            more = "" if not data["actions"] else f"　买下铺面再付 {lease['deed']} · deed"
+            lines.append({"deed": "铺面 · 已买下", "renew": "春租 · 已签" + more}.get(
+                lease["state"], f"春租 {lease['renew']} · renew　买下铺面 {lease['deed']} · deed"))
         for s in data.get("stock", []):
             label = s.get("name", s["skin"])
             extra = "透视 · " + s["vision"] if "vision" in s else s.get("Iris", "")
@@ -228,6 +241,8 @@ def render(data):
                 extra += f" 挂牌 {s['ask']}"
             if "display" in s:
                 extra += " 展柜非卖品"
+            if "words" in s:
+                extra += " 有寄语"
             if "offer" in s:
                 extra += f"  报价 {s['offer']}"
             lines.append(f"店内  {s['id']}  {label}  {STATES.get(s['state'], s['state'])}  {extra}".rstrip())

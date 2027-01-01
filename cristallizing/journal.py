@@ -22,7 +22,7 @@ def read(g, full=False):
         key = desc.split(" ", 1)[1]
         s = g["stones"].get(key)
         name = {"B17.left": "左半", "B17.pair": "整对"}.get(key, "原封")
-        if s and s["state"] == "sold":
+        if s and s["state"] != "sealed_sale":
             name = FACES[s["grade"]][0]
         page["last_sale"] = dict(day=day, id=key, name=name, price=price)
     if full:
@@ -46,6 +46,8 @@ def read(g, full=False):
         page.update(rent_day=rent_day(g), rent=RENT, available=g["cash"] - RENT)
     if g["phase"] in ("shop", "closing"):
         page["next_percent"] = sale_percent(g)
+    page["lease"] = g.get("lease")
+    page["words"] = {k: s["words"] for k, s in g["stones"].items() if "words" in s}
     if g["trip"]:
         page["return_day"] = g["trip"]["launch"] + 3
         page["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
@@ -85,6 +87,10 @@ def render(p):
             lines.append("原石还没敲开。我把第一张空收据压在了它下面。")
         else:
             lines.append("第一张收据还空着。会是谁把它带走呢？")
+    for k, words in p.get("words", {}).items():
+        lines.append(f"{k} 的卡背面 · 「{words}」")
+    if p.get("lease"):
+        lines.append("铺面 · 已买下" if p["lease"] == "deed" else "春租 · 已签")
     lines.extend(p.get("trade", []))
     if p.get("events"):
         lines.append("店里发生的事")

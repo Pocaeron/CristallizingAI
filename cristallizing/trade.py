@@ -6,6 +6,7 @@ STYLES = {"natural": "天然裂面", "polish": "磨边", "ball": "球体", "wand
 FEES = {"polish": 35, "ball": 95, "wand": 70}
 STAFF = {"Iris": 90, "Vivian": 160}
 PATRONS = ("June", "Arlo", "Mira", "Leon", "Nina", "Theo")
+GONE = "你写在卡背面的那句话，也跟着走了。"
 IRIS = {
     True: {"锯齿边": "锯齿缝里露着一线色带，没断。值得一开。",
            "薄皮": "皮薄，对着灯能透出一圈色带。值得一开。",
@@ -14,9 +15,45 @@ IRIS = {
             "薄皮": "皮是薄，灯下一片死白。我会压低出价。",
             "石英细脉": "细脉走到一半就断了。我会压低出价。"},
 }
-# 客人各有来意。只在接单前后提一句，不影响报价。
-REASONS = ("说要摆在钢琴上", "给女儿的自然课用", "想凑一对书挡", "送给下周出海的朋友",
-           "说候诊室的墙太白了", "说是输了一个赌", "要放进新搬的空书房", "替自家铺子的橱窗挑的")
+# 六位客人各有一条线。来意随光顾次数往下走，成交后的那句话每人每次只说一回。
+PEOPLE = {
+    "Leon": dict(
+        why=("替自家钟表铺的橱窗挑的", "说橱窗里那块被人问了三回价", "说这回是给自己的"),
+        visits=("他把石头举到耳边听了听，像在听一只停了的表。",
+                "Leon 说上回那块摆进橱窗以后，来修表的人多了，修完都要问一句石头卖不卖。",
+                "他这次没还价。临走把你柜台上慢了四分钟的座钟拨准了。",
+                "Leon 进门先看钟。还准。他点点头，才去看石头。")),
+    "Nina": dict(
+        why=("给班上的自然课用", "说上一块被孩子们摸得发亮", "说有个学生想知道石头里面为什么是空的"),
+        visits=("她问能不能开张收据，抬头写「四年二班」。",
+                "Nina 带来一沓画。二十几张蜡笔画的都是上回那块石头，颜色没有两张一样。",
+                "她说总坐最后一排的那个孩子，这学期头一回举手，问的是晶洞。",
+                "Nina 把一张画留在柜台上。画的是这家店，招牌上的字写错了一个。")),
+    "Theo": dict(
+        why=("说船舱里缺个压海图的", "说上回那块过了赤道都没裂", "替船上的厨子带一块"),
+        visits=("他掂了掂分量，说压海图正好。",
+                "Theo 晒黑了一圈。他说上回那块现在压着一张航线图，图上的旧港被咖啡杯盖住了。",
+                "他说夜里值班拿手电照它，能照出一小片不晃的海。",
+                "Theo 在柜台上留了一枚外国硬币，说不是钱，是压舱的。")),
+    "Mira": dict(
+        why=("说候诊室的墙太白了", "说候诊的人现在不看手机，看石头", "说治疗椅正上方也得放一块"),
+        visits=("她用两根手指捏着石头看，像在看一张片子。",
+                "Mira 说有位老先生每次都坐在石头对面。上礼拜他其实没约诊。",
+                "她说孩子们张着嘴的时候只能盯着天花板，总得有点东西可看。",
+                "Mira 留下一把新牙刷，说是给看店的。你不太确定她指的是谁。")),
+    "Arlo": dict(
+        why=("要放进新搬的空书房", "说书房里现在有一块石头和一把椅子", "想凑一对书挡"),
+        visits=("他说新家什么都还没有，先买块石头镇一镇。",
+                "Arlo 说书架到了。上回那块放在最上层，够不着，每天抬头看一眼。",
+                "他这回带了卷尺，量了石头，又量了一本很厚的书。",
+                "Arlo 说书房满了。他问你这儿收不收书。")),
+    "June": dict(
+        why=("说要摆在钢琴上", "说钢琴上那块该有个伴", "说是输了一个赌"),
+        visits=("她摘了手套才肯碰石头，指甲剪得很短。",
+                "June 说弹到低音的时候，钢琴上那块石头会跟着嗡一声。调音师找了一下午，没找出毛病。",
+                "她说那个赌是跟老伴打的，赌这家店开不过一季。她很高兴自己输了。",
+                "June 在门口站了一会儿，哼完两小节才推门进来。")),
+}
 COMMANDS = ("accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire", "scout")
 
 
@@ -70,7 +107,7 @@ def offers(g):
         orders[code] = dict(name=name, style=shape, due=week * 7,
                             premium=premium + min(2, repeat) * 30, cap=cap,
                             risk=max(5, risk - repeat * 5), previous=repeat,
-                            why=draw(g, "why", code).choice(REASONS))
+                            why=PEOPLE[name]["why"][min(repeat, 2)])
     # 接下委托后，即使当晚同一个人又买了别的，原报价仍按签约时算。
     contract = current(g)
     if contract:
@@ -95,11 +132,16 @@ def payout(s, order, faces):
 def record_sale(g, k, price, name):
     s = g["stones"][k]
     s.pop("ask", None)
-    s["state"] = "sold"
+    s.update(state="sold", sold_for=price, buyer=name)
     post(g, price, "成交 " + k)
     buyers = g.setdefault("patrons", {})
     buyers[name] = buyers.get(name, 0) + 1
     note(g, f"{name} 带走了 {k}，付了 {price} 点。")
+    visits = PEOPLE[name]["visits"]
+    if buyers[name] <= len(visits):
+        note(g, visits[buyers[name] - 1])
+    if s.get("words"):
+        note(g, GONE)
 
 
 def deliver(g, k, s, faces):
