@@ -367,6 +367,9 @@ def render(data):
             history = history[-3:]
         lines += history
     menu = data["actions"]
+    if data.get("campaign"):
+        # 首屏不展开航线，地图和完整动作页仍提供站点代码。
+        menu = [cmd for cmd in menu if not cmd.startswith("dispatch ")]
     if data.get("campaign") and len(menu) > 25:
         # 只精简文字摘要，actions 命令和 JSON 输出保留所有可执行的具体指令。
         seen = {}

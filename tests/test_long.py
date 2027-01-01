@@ -29,6 +29,14 @@ class LongTest(TestCase):
         self.play("advance", days=28)
         return "F" + str(self.g["day"])
 
+    def test_opening_keeps_the_map_optional(self):
+        screen = render(view(self.g))
+        self.assertNotIn("dispatch ", screen)
+        self.assertIn("map", screen)
+        self.assertIn("dispatch north", render(read(self.g, "actions", None)))
+        self.assertIn("north", render(read(self.g, "map", None)))
+        self.assertNotIn("heading", view(self.g))
+
     def test_default_and_legacy(self):
         with TemporaryDirectory() as d:
             def cli(*args):
