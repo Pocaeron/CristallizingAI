@@ -229,7 +229,7 @@ def read(g, cmd, key):
         s = item(g, key)
         shop = g.get("name", DEFAULT_NAME)
         words = f"\n寄语 · 「{s['words']}」" if "words" in s else ""
-        return {"card": f"{shop}  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}{words}"}
+        return {"card": f"{shop}  № {key}  ·  {s['name']}\n{s['origin']}  /  {s['skin']}\n{s['detail']}{words}{shopkeeping.card_note(g, key)}"}
     return view(g)
 
 

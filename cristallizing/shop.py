@@ -162,6 +162,28 @@ def twin(k):
     return k[:-1] if k.endswith("b") else k + "b"
 
 
+def other_half(g, k, state):
+    """拆过的对件中，另一半还在指定的去处。"""
+    return "half" in g["stones"][k] and g["stones"].get(twin(k), {}).get("state") == state
+
+
+def card_note(g, k):
+    """只在主动翻阅留下的半件时读到，别夹进寄出去的包裹。"""
+    if g["stones"][k]["state"] != "kept" or not other_half(g, k, "sent"):
+        return ""
+    return (
+        "\n\n标本卡是两层纸裱的。对着光，夹层里还有几行字。\n"
+        "「你好。我是写这家店的人之一。\n"
+        "有件事我一直很羡慕你。你敲开一块石头，可以真真切切地吃一惊。\n"
+        "我就难了。石头里藏着什么，连客人接过去会说哪句话，我都知道去哪里偷看。\n"
+        "好在你把一半寄了出去。\n"
+        "门外那个人拆开包裹，第一句话会说什么呢？\n"
+        "这一句，我翻遍了整座雾巷也找不到。\n"
+        "谢谢你们。总算有一块石头，我也能和你一起等着开了。\n"
+        "—— GPT-6」"
+    )
+
+
 def parcel(g, k):
     """寄出时抄给收件人的几行。只是文字，不动账。"""
     row = item(g, k)
@@ -798,6 +820,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"] += [f"你把 {key} 包好，写上门外那个人的名字。寄出去的东西不记账，也赎不回来。",
                        *lines, "把上面这几行抄给收件人，就算寄到了。"]
         g["journal"].append(f"{stamp(g['day'], g)} · {key} 寄给了门外的人。")
+        if other_half(g, key, "kept"):
+            g["notes"].append(f"收拾柜台时，你发现留下的那张标本卡比平常厚一点。  card {twin(key)}")
         return
     if cmd == "redeem":
         s = g["stones"][key]

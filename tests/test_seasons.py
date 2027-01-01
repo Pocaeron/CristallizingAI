@@ -212,6 +212,27 @@ class SeasonTest(TestCase):
             self.reject(cmd)
         self.assertEqual(self.do("journal")["collection"], {"G1": "双月"})
 
+    def test_note_inside_the_half_that_stayed(self):
+        for mode, kept, sent in (("long", "G1", "G1b"), ("shop", "G1b", "G1")):
+            with self.subTest(mode=mode):
+                self.save.unlink(missing_ok=True)
+                self.do(f"new --scenario {mode} --seed 7")
+                for cmd in ("buy", "open", "keep", "split"):
+                    self.do(cmd + " G1")
+                self.do("inscribe " + kept + " --text", "我的这一半。")
+                self.assertNotIn("GPT-6", render(self.do("card " + kept)))
+                parcel = render(self.do("send " + sent))
+                self.assertIn("card " + kept, parcel)
+                self.assertNotIn("GPT-6", parcel + render(self.do("card " + sent)) + GUIDE)
+                before = self.save.read_bytes()
+                card = self.do("card " + kept)
+                self.assertIn("我的这一半。", render(card))
+                self.assertIn("—— GPT-6」", render(card))
+                self.assertEqual(card, self.do("card " + kept))
+                self.assertEqual(before, self.save.read_bytes())
+                self.assertNotIn("GPT-6", render(self.do("send " + kept)))
+                self.assertNotIn("GPT-6", render(self.do("card " + kept)))
+
     # ---- 门外 ----
 
     def test_knock_waits_for_the_keeper_and_does_not_touch_the_desk(self):
