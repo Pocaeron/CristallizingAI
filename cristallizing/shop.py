@@ -1,5 +1,7 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
+import re
+
 from . import crossings, egypt, shanhai, trade, voyage
 from .themes import heading
 from .field import (check_camp, draw, land, last_day, letter_day, letter_reply, local, pause, post,
@@ -118,9 +120,21 @@ def fare(site):
     return ROUTES[site][1]
 
 
-def back(trip):
-    """归队日。出发时写死在合同上。没有这一栏的是旧合同，一律三天。"""
-    return trip.get("back", trip["launch"] + 3)
+def back(g):
+    """归队日。出发时写死在合同上。
+
+    合同上没有这一栏的有两种旧档：最早的版本一律三天，流水里记的是「三日短约」；
+    上一版已经按路程收了船票，流水里记着「N 日考察」，只是没把归队日写下来。
+    两种都照出发那天的流水恢复，查不到就按三天。
+    """
+    trip = g["trip"]
+    if "back" in trip:
+        return trip["back"]
+    for day, _, reason in reversed(g["ledger"]):
+        found = re.fullmatch(r"Finn 与 Hazel (\d+) 日考察含往返", reason)
+        if day == trip["launch"] and found:
+            return trip["launch"] + int(found.group(1))
+    return trip["launch"] + 3
 
 
 def routes(g):
@@ -338,7 +352,7 @@ def view(g):
             elif not contract:
                 data["order"] = "本周两张委托待选 · board"
             if g["trip"]:
-                data["return_day"] = local(back(g["trip"]))
+                data["return_day"] = local(back(g))
                 data["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
     if g["phase"] == "shop":
         data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -fare(None)}
@@ -407,7 +421,8 @@ def day_passes(g):
         return
     g["day"] += 1
     grew = crossings.sprout(g, CROSSING_OFFSET)
-    if g["trip"] and g["day"] == back(g["trip"]):
+    # 用「到了或过了」而不是「正好等于」。万一旧档已经错过那一天，下一个天亮也能接到人。
+    if g["trip"] and g["day"] >= back(g):
         team = g["trip"]
         site = team.get("site")
         if site:

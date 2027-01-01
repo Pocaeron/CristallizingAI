@@ -70,6 +70,43 @@ class ReviewTest(TestCase):
                 self.assertEqual(len([row for row in state["stock"] if row["id"] == "F28"]), 1)
                 self.assertNotIn("return_day", state)
 
+    def test_trip_from_the_previous_build_keeps_its_long_route(self):
+        # 上一版已按路程收票，但合同上没写归队日。分别在秋 2 日和秋 5 日升级。
+        for upgrade_day in (2, 5):
+            with self.subTest(upgrade_day=upgrade_day):
+                self.save.unlink(missing_ok=True)
+                self.do("new --seed mid --plain")
+                self.do("dispatch shanhai")
+                if upgrade_day > 2:
+                    self.do(f"advance --days {upgrade_day - 2}")
+
+                def previous_build(g):
+                    self.assertEqual(g["ledger"][-1][2], "Finn 与 Hazel 10 日考察含往返")
+                    del g["trip"]["back"]
+                self.edit(previous_build)
+                away = self.do("status")
+                self.assertEqual((away["day"], away["return_day"], away["camera"]), (upgrade_day, 11, "随队"))
+                self.assertEqual(self.do("journal")["return_day"], 11)
+                home = self.do("advance --days 28")
+                self.assertEqual((home["day"], home["camera"], home["pending"]), (11, "店内", "scroll"))
+                self.assertEqual([row["id"] for row in home["stock"]], ["F11"])
+                after = self.do("resolve scroll --choice A")
+                later = self.do("advance --days 5")
+                self.assertEqual([row["id"] for row in later["stock"]], ["F11"])
+                self.assertNotIn("return_day", after)
+
+    def test_a_trip_that_already_missed_its_day_still_lands(self):
+        self.do("new --seed mid --plain")
+        self.do("dispatch north")
+        self.do("advance --days 2")
+
+        def overslept(g):
+            g["trip"]["back"] = g["day"] - 1
+        self.edit(overslept)
+        home = self.do("advance")
+        self.assertEqual((home["camera"], home["pending"]), ("店内", "snow"))
+        self.assertEqual(len(home["stock"]), 1)
+
     def test_new_trips_write_their_return_day_down(self):
         self.do("new --seed trip --plain")
         gone = self.do("dispatch shanhai")
@@ -123,8 +160,8 @@ class ReviewTest(TestCase):
         self.assertEqual(rented["rent"], RAISED)
         self.assertIn("未买", render(rented))
         self.assertEqual(rented["cash"], 390)
-        week = self.do("advance --days 6")
-        self.assertGreaterEqual(week["cash"], 0)
+        week = self.do("advance --days 7")
+        self.assertEqual((week["season"], week["day"], week["cash"]), ("春", 8, 390 - RAISED))
         enough = self.reserve("renew", 90 + 130 + RAISED)
         self.assertIn("Iris 已代购 G13", render(enough))
         self.assertEqual(enough["cash"], RAISED)

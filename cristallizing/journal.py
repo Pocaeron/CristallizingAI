@@ -50,7 +50,7 @@ def read(g, full=False):
     page["lease"] = g.get("lease")
     page["words"] = {k: s["words"] for k, s in g["stones"].items() if "words" in s}
     if g["trip"]:
-        page["return_day"] = local(back(g["trip"]))
+        page["return_day"] = local(back(g))
         page["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
     if "due" in g.get("buried", {}):
         page["seed_due"] = local(g["buried"]["due"])
