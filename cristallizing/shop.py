@@ -118,6 +118,11 @@ def fare(site):
     return ROUTES[site][1]
 
 
+def back(trip):
+    """归队日。出发时写死在合同上。没有这一栏的是旧合同，一律三天。"""
+    return trip.get("back", trip["launch"] + 3)
+
+
 def routes(g):
     """今天还赶得上、也付得起的航线。回程必须落在本季打烊之前。"""
     if g["trip"]:
@@ -333,7 +338,7 @@ def view(g):
             elif not contract:
                 data["order"] = "本周两张委托待选 · board"
             if g["trip"]:
-                data["return_day"] = local(g["trip"]["launch"] + travel(g["trip"].get("site")))
+                data["return_day"] = local(back(g["trip"]))
                 data["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
     if g["phase"] == "shop":
         data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -fare(None)}
@@ -402,7 +407,7 @@ def day_passes(g):
         return
     g["day"] += 1
     grew = crossings.sprout(g, CROSSING_OFFSET)
-    if g["trip"] and g["day"] == g["trip"]["launch"] + travel(g["trip"].get("site")):
+    if g["trip"] and g["day"] == back(g["trip"]):
         team = g["trip"]
         site = team.get("site")
         if site:
@@ -475,7 +480,7 @@ def batch(g, days, budget):
                      if good and "空响" in lots[k]["skin"]]
             if picks:
                 price, k = min(picks)
-                if price > budget or price + RENT > g["cash"]:
+                if price > budget or price + rent(g) > g["cash"]:
                     g["notes"].append(f"{k} 要 {price}，超预算或预留周租后不足，未买。")
                 else:
                     act(g, "buy", k)
@@ -505,7 +510,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 and text.isprintable() and "「" not in text and "」" not in text,
                 "请用 --text 留一句话，80 个字以内，不换行，不用直角引号。")
         door = g.setdefault("door", [])
-        require(len(door) < 40, "门缝里塞满了。先等店主看完。")
+        require(g.get("unread", 0) < 40, "门缝里塞满了。先等店主看完。")
         door.append([g["day"], text])
         g["unread"] = g.get("unread", 0) + 1
         return
@@ -646,7 +651,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"].append(CHORES[draw(g, "chore", g["day"]).randrange(len(CHORES))])
     elif cmd == "dispatch":
         post(g, -fare(key), f"Finn 与 Hazel {travel(key)} 日考察含往返")
-        g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key))
+        g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key, back=g["day"] + travel(key)))
         g["notes"].append(f"Finn 和 Hazel 启程前往{SITES.get(key, '雾湾岛')}，来回 {travel(key)} 天。你可以继续经营。")
     elif cmd == "buy":
         s = market(g)[key]

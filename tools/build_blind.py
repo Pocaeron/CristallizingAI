@@ -59,21 +59,40 @@ if __name__ == "__main__":
 '''
 
 
-def build():
-    sources = {}
+def sources():
+    found = {}
     for path in sorted((ROOT / "cristallizing").glob("*.py")):
         name = "cristallizing" if path.stem == "__init__" else "cristallizing." + path.stem
-        sources[name] = path.read_text(encoding="utf-8")
-    raw = json.dumps(sources, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        found[name] = path.read_text(encoding="utf-8")
+    return found
+
+
+def build():
+    raw = json.dumps(sources(), ensure_ascii=False, sort_keys=True).encode("utf-8")
     body = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
     return HEAD % "\n".join(body[i:i + 100] for i in range(0, len(body), 100))
+
+
+def current(text):
+    """压缩结果随 zlib 版本会差几个字节。比对时只看外壳代码和解开以后的源码。"""
+    head, mark, rest = text.partition('_BLOB = """\n')
+    blob, mark2, tail = rest.partition('\n"""\n')
+    want_head, _, want_rest = (HEAD % "").partition('_BLOB = """\n')
+    want_tail = want_rest.partition('\n"""\n')[2]
+    if not (mark and mark2) or head != want_head or tail != want_tail:
+        return False
+    try:
+        packed = json.loads(zlib.decompress(base64.b64decode("".join(blob.split()))).decode("utf-8"))
+    except (ValueError, zlib.error):
+        return False
+    return packed == sources()
 
 
 if __name__ == "__main__":
     target = ROOT / "blind.py"
     text = build()
     if "--check" in sys.argv:
-        if not target.exists() or target.read_text(encoding="utf-8") != text:
+        if not target.exists() or not current(target.read_text(encoding="utf-8")):
             print("blind.py 已过期。请运行 python3 tools/build_blind.py")
             raise SystemExit(1)
         print("blind.py 与源码一致。")

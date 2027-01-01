@@ -122,7 +122,7 @@ def validate(g):
             require(s["state"] in ("open", "sold", "kept", "sent") and isinstance(s["words"], str)
                     and 0 < len(s["words"]) <= 40, "寄语记录有误。")
         if "finish" in s:
-            require(s["state"] in ("open", "sold", "kept") and "price" in s
+            require(s["state"] in ("open", "sold", "kept", "sent") and "price" in s
                     and s["finish"]["style"] in trade.FEES and s["finish"]["value"] > 0, "加工记录有误。")
     require(sum("ask" in s for s in g["stones"].values()) <= 1, "寄售位冲突。")
     if g.get("display"):
@@ -196,11 +196,22 @@ def run(args):
                 g["plain"] = True
             result = view(g)
         elif cmd == "knock":
-            # 门外的人留言。不清空店主桌上的电报，也不动版本号。
+            # 门外的人留言。不清空店主桌上的电报，也不动版本号。重试和版本检查与别的动作一样。
             previous = path.read_text(encoding="utf-8")
             g = validate(unpack(previous))
+            signature = [cmd, None, {"text": args.text}]
+            token = args.request_id
+            if token is not None:
+                require(0 < len(token) <= 128, "请求号长度须为 1 至 128。")
+                if token in g["receipts"]:
+                    old, result = g["receipts"][token]
+                    require(old == signature, "同一请求号不能换动作。")
+                    return result
+            require(args.revision is None or args.revision == g["revision"], "存档已更新。请读取 status。")
             act(g, cmd, None, text=args.text)
             result = {"card": "字条塞进了门缝。店主下回抬头就能看见。"}
+            if token:
+                g["receipts"][token] = [signature, result]
         else:
             previous = path.read_text(encoding="utf-8")
             g = validate(unpack(previous))
@@ -261,7 +272,8 @@ def render(data):
             lines.append("回电  " + "  /  ".join(data["actions"]))
             return "\n".join(lines)
         if "market" in data:
-            rent = f"租金 {data['rent']} 于 {data['rent_day']} 日收取" if data.get("rent", RENT) else "铺面自有，不收租"
+            due = data.get("rent", RENT)
+            rent = f"租金 {due} 于 {data['rent_day']} 日收取" if due else "铺面自有，不收租"
             lines.append(f"{rent}  ·  相机 / {data['camera']}")
             lines.append("整理 +120  /  鉴定 −40  /  开石 −20")
             if "return_day" in data:

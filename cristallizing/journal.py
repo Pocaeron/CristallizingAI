@@ -2,7 +2,7 @@
 
 from . import trade
 from .field import local, stamp, term
-from .shop import DEFAULT_NAME, FACES, SITES, rent, rent_day, sale_percent, travel
+from .shop import DEFAULT_NAME, FACES, SITES, back, rent, rent_day, sale_percent
 
 PHASES = {"shop": "营业中", "closing": "最后结账", "end": "已打烊",
           "letter": "雾湾来信", "return": "等船回港", "spring": "等到明春"}
@@ -50,7 +50,7 @@ def read(g, full=False):
     page["lease"] = g.get("lease")
     page["words"] = {k: s["words"] for k, s in g["stones"].items() if "words" in s}
     if g["trip"]:
-        page["return_day"] = local(g["trip"]["launch"] + travel(g["trip"].get("site")))
+        page["return_day"] = local(back(g["trip"]))
         page["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
     if "due" in g.get("buried", {}):
         page["seed_due"] = local(g["buried"]["due"])
