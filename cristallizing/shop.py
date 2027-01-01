@@ -5,7 +5,7 @@ import re
 from . import cabinet, crossings, egypt, enterprise, expeditions, minerals, shanhai, trade, voyage
 from .themes import heading
 from .field import (check_camp, draw, land, last_day, letter_day, letter_reply, local, pause, post,
-                    require, season_name, stamp, start_letter, term)
+                    require, season_name, stamp, start_letter, term, today)
 
 RENT = 240
 # 钱的去处。春租让店开到明年，房契让这条街上少一个房东。两样都只在本季结清。
@@ -177,7 +177,7 @@ def rent_day(g):
     return ((g["day"] - 1) // 7 + 1) * 7
 
 
-def new_game(seed, scenario, name=None, *, weekly=False):
+def new_game(seed, scenario, name=None, *, weekly=False, daily=False):
     g = dict(version=1, revision=0, seed=seed, scenario=scenario, season="秋",
              phase="shop", day=1, cash=0, ledger=[], receipts={}, notes=[],
              journal=[], stones={}, pending=None, trip=None, camera="店内")
@@ -194,6 +194,9 @@ def new_game(seed, scenario, name=None, *, weekly=False):
         if weekly:
             g["weekly"] = True
             g["notes"].append("先过好第一周。每周结账后，挑件事讲给门外的人听，等一张回条再接着开。")
+            if daily:
+                g["daily"] = True
+                g["notes"].append("这家店隔天才开门。结账那天敲门只收字条，第二天再敲才接着开。")
         g["notes"].append("旧港有人拿仿品充天然货。买前可 scout 初筛或 assay 验货，开石时自动复检。")
     return g
 
@@ -494,6 +497,8 @@ def settle_week(g, kind):
               if day - 7 < d <= day and memo != "开店本金")
     week = (local(day) + 6) // 7
     g["waiting"] = f"{g['season']} · 第 {week} 周结账，净收支 {net:+}，余 {g['cash']} 点。"
+    if g.get("daily"):
+        g["stopped"] = today()
 
 
 def day_passes(g):
@@ -643,10 +648,16 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 and text.isprintable() and "「" not in text and "」" not in text,
                 "请用 --text 留一句话，80 个字以内，不换行，不用直角引号。")
         door = g.setdefault("door", [])
-        require(g.get("unread", 0) < 40, "门缝里塞满了。先等店主看完。")
+        # new --daily：结账当天的敲门只留字条，隔天才接着开。
+        # 能让店重新开门的那一敲永远放行，哪怕门缝已经满了，否则店会被自己的字条堵死。
+        opens = bool(g.get("waiting")) and not (g.get("daily") and g.get("stopped") == today())
+        require(opens or g.get("unread", 0) < 40,
+                "门缝里塞满了。明天再敲，店就开门。" if g.get("waiting") else "门缝里塞满了。先等店主看完。")
         door.append([g["day"], text])
         g["unread"] = g.get("unread", 0) + 1
-        g.pop("waiting", None)
+        if opens:
+            g.pop("waiting", None)
+            g.pop("stopped", None)
         return
     require(not g.get("waiting"), WAIT)
     if "campaign" in g and g["phase"] in ("closing", "end"):
