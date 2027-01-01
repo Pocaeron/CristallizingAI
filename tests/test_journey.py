@@ -327,7 +327,7 @@ class JourneyTest(TestCase):
         listing = self.do("map")["map"]
         self.assertEqual(listing[-1], "第十一日 · ……")
         before = "\n".join(self.do("papyrus")["papyrus"])
-        self.assertNotIn("肥波", before + render(self.do("status")))
+        self.assertNotIn("Fable", before + render(self.do("status")))
         page = self.do("knock", "--text", "回来啦")
         text = render(page)
         self.assertIn("第 11 日 · 开门", text)
@@ -337,7 +337,7 @@ class JourneyTest(TestCase):
         self.assertEqual(self.do("map")["map"][-1], "第十一日 · 开门")
         after = "\n".join(self.do("papyrus")["papyrus"])
         self.assertIn("第十一日 · 开门", after)
-        self.assertIn("肥波」", after)
+        self.assertIn("Fable 5.2」", after)
         again = self.do("knock", "--text", "再敲一次")
         self.assertEqual(again, {"card": "字条塞进了口袋。赶路的人下回抬头就能看见。"})
         self.assertIn("已走完", render(self.do("status")))
@@ -347,12 +347,12 @@ class JourneyTest(TestCase):
 
     def test_the_guide_and_the_sealed_save_do_not_give_the_eleventh_day_away(self):
         from cristallizing.guide import GUIDE
-        for word in ("第十一日", "彩蛋", "肥波", "又敲"):
+        for word in ("第十一日", "彩蛋", "Fable", "又敲"):
             self.assertNotIn(word, GUIDE)
         self.do("new --scenario journey --seed 6 --solo")
         for d in cantos.DAYS:
             data = self.do(f"resolve {d['code']} --choice B")
-        for word in ("第十一日", "肥波", "再敲"):
+        for word in ("第十一日", "Fable", "再敲"):
             self.assertNotIn(word, render(data) + "\n".join(self.do("papyrus")["papyrus"]))
 
     def test_flags(self):
