@@ -11,7 +11,8 @@ import sys
 import tempfile
 import zlib
 
-from . import cabinet, crossings, egypt, enterprise, expeditions, journal, minerals, shanhai, trade, voyage
+from . import cabinet, crossings, egypt, enterprise, expeditions, journal, journey, minerals, shanhai, trade, voyage
+from . import shop as shopkeeping
 from .field import require, season_name, stamp
 from .guide import GUIDE
 from .shop import (CABINET_OFFSET, DEFAULT_NAME, FACES, RENT, WAIT, act, actions, item, market, new_game, read_door,
@@ -33,13 +34,15 @@ def parser():
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
     p.add_argument("--name", help="new 时给店起名，最多 20 个字，默认「奇珍事务所」")
-    p.add_argument("--scenario", choices=["long", "shop", "letter"], help="默认 long 长线。shop 两季试玩，letter 雾湾岛回电")
-    p.add_argument("--solo", action="store_true", help="新开长线店时连续经营，周末不用等回信")
+    p.add_argument("--scenario", choices=["long", "shop", "letter", "journey"],
+                   help="默认 long 长线。shop 两季试玩，letter 雾湾岛回电，journey 十日游记")
+    p.add_argument("--solo", action="store_true", help="新开长线店或十日游记时连续进行，不用等回信")
+    p.add_argument("--daily", action="store_true", help="新开长线店或十日游记时可选：停下等回信的当天只收字条，隔天才续上")
     p.add_argument("--days", type=int, help="advance 或 batch 最多推进天数")
     p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
     p.add_argument("--style", choices=trade.FEES, help="cut 加工方式")
     p.add_argument("--price", type=int, help="list 寄售标价")
-    p.add_argument("--text", help="inscribe 写在标本卡背面的一句话，或 knock 留在门缝里的字条")
+    p.add_argument("--text", help="inscribe 写在标本卡背面或游记里的一句话，或 knock 留在门缝里的字条")
     p.add_argument("--plain", action="store_true", help="new 时改用明文 JSON 存档，供调试和主持人使用")
     p.add_argument("--budget", type=int, help="batch 授权驻店 Iris 买一件的上限")
     p.add_argument("--choice", choices=["A", "B", "C", "D"])
@@ -103,6 +106,9 @@ def atomic(path, text):
 
 def validate(g):
     require(isinstance(g, dict) and g.get("version") == 1, "未知存档格式。")
+    if g.get("scenario") == "journey":
+        return journey.validate(g)
+    require("stopped" not in g or (g.get("daily") is True and "waiting" in g), "停业日期有误。")
     if "campaign" in g:
         c = g["campaign"]
         if "waiting" in g:
@@ -181,11 +187,18 @@ def validate(g):
     return g
 
 
+def rules(g):
+    """十日游记有自己的一套动作和页面。别的剧本都走店铺。"""
+    return journey if g["scenario"] == "journey" else shopkeeping
+
+
 def valid_name(name):
     return isinstance(name, str) and 0 < len(name) <= 20 and name == name.strip() and name.isprintable()
 
 
 def read(g, cmd, key):
+    if g["scenario"] == "journey":
+        return journey.read(g, cmd, key)
     guides = {"cabinet": cabinet.page, "map": expeditions.chart, "book": expeditions.book, "crew": expeditions.crew,
               "plans": enterprise.plans}
     if cmd == "minerals":
@@ -238,8 +251,10 @@ def run(args):
     require((cmd == "list") == (args.price is not None), "挂牌请用 list 编号 --price 标价。")
     require((cmd in ("inscribe", "knock")) == (args.text is not None),
             "寄语请用 inscribe 编号 --text 一句话，门外留言请用 knock --text 一句话。")
-    require(not args.solo or (cmd == "new" and args.scenario in (None, "long")),
-            "--solo 只在长线 new 时可选。")
+    require(not args.solo or (cmd == "new" and args.scenario in (None, "long", "journey")),
+            "--solo 只在长线或十日游记 new 时可选。")
+    require(not args.daily or (cmd == "new" and args.scenario in (None, "long", "journey") and not args.solo),
+            "--daily 只在长线或十日游记 new 时可选，不能和 --solo 同用。")
     require(cmd == "new" or not args.plain, "明文存档只在 new 时选定。")
     require(cmd == "hire" or not args.season, "只有 hire 可签季约。")
     require(cmd == "batch" or args.budget is None, "采购预算仅用于 batch。")
@@ -253,11 +268,14 @@ def run(args):
     with writer(path):
         if cmd == "new":
             require(not path.exists(), "已有存档。请用 --save 另选新路径。")
-            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "long", args.name,
-                         weekly=not args.solo)
+            seed = args.seed or secrets.token_hex(8)
+            if args.scenario == "journey":
+                g = journey.new_game(seed, args.name, stops=not args.solo, clock=args.daily)
+            else:
+                g = new_game(seed, args.scenario or "long", args.name, weekly=not args.solo, daily=args.daily)
             if args.plain:
                 g["plain"] = True
-            result = view(g)
+            result = rules(g).view(g)
         elif cmd == "knock":
             # 门外的人留言。不清空店主桌上的电报，也不动版本号。重试和版本检查与别的动作一样。
             previous = path.read_text(encoding="utf-8")
@@ -272,9 +290,14 @@ def run(args):
                     return result
             require(args.revision is None or args.revision == g["revision"], "存档已更新。请读取 status。")
             waiting = g.get("waiting")
-            act(g, cmd, None, text=args.text)
-            result = {"card": ("收到回信。用 status 看柜台和上次停下的地方。" if waiting
-                               else "字条塞进了门缝。店主下回抬头就能看见。")}
+            rules(g).act(g, cmd, None, text=args.text)
+            if g["scenario"] == "journey":
+                result = journey.after_knock(g, waiting)
+            elif waiting and g.get("waiting"):
+                result = {"card": "字条收下了。这家店隔天才开门，明天再敲。"}
+            else:
+                result = {"card": ("收到回信。用 status 看柜台和上次停下的地方。" if waiting
+                                   else "字条塞进了门缝。店主下回抬头就能看见。")}
             if token:
                 g["receipts"][token] = [signature, result]
         else:
@@ -299,10 +322,10 @@ def run(args):
                     return result
             require(args.revision is None or args.revision == g["revision"], "存档已更新。请读取 status。")
             g["notes"] = []
-            act(g, cmd, key, **opts)
-            read_door(g)
+            rules(g).act(g, cmd, key, **opts)
+            rules(g).read_door(g)
             g["revision"] += 1
-            result = view(g)
+            result = rules(g).view(g)
             if token:
                 g["receipts"][token] = [signature, result]
             atomic(path.with_name(path.name + ".bak"), previous)
@@ -311,6 +334,8 @@ def run(args):
 
 
 def render(data):
+    if data.get("kind") == "journey":
+        return journey.render(data)
     for page in ("map", "book", "minerals", "cabinet", "plans", "crew"):
         if page in data:
             return "\n".join(data[page])

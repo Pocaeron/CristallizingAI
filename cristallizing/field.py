@@ -1,10 +1,16 @@
 """雾湾岛。先固定自然事件，再接受店主的回复。"""
 
+from datetime import date
 import random
 
 
 SEASONS = ("秋", "春")
 SEASON_DAYS = 28
+
+
+def today():
+    """真实日期。只有 new --daily 的存档会用到，隔天才续上。"""
+    return date.today().isoformat()
 
 
 def term(day):
