@@ -11,6 +11,7 @@ from .field import draw, require, today
 
 DEFAULT_NAME = "奇珍事务所"
 VERBS = ("keep", "release", "open", "inscribe", "resolve", "knock")
+FULL = 40
 
 
 def new_game(seed, name=None, *, stops=True, clock=False):
@@ -35,6 +36,12 @@ def canto(g):
     return DAYS[g["day"] - 1]
 
 
+def seen(g):
+    """看得见的最后一天。等回信时日历已经翻了页，但下一处要等回信到了才露面。
+    status、map、card 和游记都按这个数，不各算各的。"""
+    return g["day"] - 1 if g.get("waiting") else g["day"]
+
+
 def nth(day):
     return f"第{NUMERALS[day - 1]}日"
 
@@ -57,7 +64,7 @@ def label(g, key):
 
 def offered(g):
     """今天这里能带走的那一件。拿过或放下过就不再有。"""
-    if g["phase"] != "road":
+    if g["phase"] != "road" or g.get("waiting"):
         return None
     key = canto(g)["offer"]
     if not key or key in g["satchel"] or key in g["left"] or key in g["now"]["took"]:
@@ -118,10 +125,13 @@ def knock(g, text):
     require(isinstance(text, str) and 0 < len(text) <= 80 and text == text.strip()
             and text.isprintable() and "「" not in text and "」" not in text,
             "请用 --text 留一句话，80 个字以内，不换行，不用直角引号。")
-    require(g.get("unread", 0) < 40, "口袋里塞满了。先等赶路的人看完。")
+    # 能让人接着走的那一敲永远放行，哪怕口袋已经满了。否则隔天开门的档会被自己的字条堵死。
+    opens = bool(g.get("waiting")) and not (g.get("clock") and g.get("stopped") == today())
+    require(opens or g.get("unread", 0) < FULL,
+            "口袋里塞满了。明天再敲门就能上路。" if g.get("waiting") else "口袋里塞满了。先等赶路的人看完。")
     g["door"].append([g["day"], text])
     g["unread"] = g.get("unread", 0) + 1
-    if g.get("waiting") and not (g.get("clock") and g.get("stopped") == today()):
+    if opens:
         g.pop("waiting")
         g.pop("stopped", None)
 
@@ -215,8 +225,7 @@ def bag(g):
 
 
 def view(g):
-    # 等回信的时候还停在刚走完的那一天，下一处的名字明天再说。
-    day = g["day"] - 1 if g.get("waiting") else g["day"]
+    day = seen(g)
     data = dict(kind="journey", name=g.get("name", DEFAULT_NAME), day=day,
                 phase=g["phase"], revision=g["revision"], notes=g["notes"], satchel=bag(g),
                 room=ROOM, actions=actions(g), title=DAYS[day - 1]["title"])
@@ -242,7 +251,8 @@ def travelogue(g):
             lines.append("  在这里敲开了那枚结核。")
         lines.append(f"  你写道：「{row['words']}」" if row["words"] else "  这一天没有写字。")
     if g["phase"] != "end":
-        lines.append(f"{nth(g['day'])} · 还在路上。")
+        lines.append(f"{nth(seen(g))}走完了，在等门外的人回信。" if g.get("waiting")
+                     else f"{nth(g['day'])} · 还在路上。")
         return lines
     lines.append("带出来的 · " + ("、".join(label(g, k) for k in g["satchel"]) or "空着手"))
     gone = [f"{label(g, k)}（{nth(day)}，{DAYS[day - 1]['place']}）" for k, day in g["left"].items()]
@@ -268,10 +278,9 @@ def read(g, cmd, key):
     if cmd in ("papyrus", "journal"):
         return {"papyrus": travelogue(g)}
     if cmd == "map":
-        seen = len(g["log"]) + (g["phase"] == "road")
         return {"map": ["十日的路 · 走过的才有名字。"]
                 + [f"{nth(i + 1)} · {d['title']}" + ("" if d["place"] == d["title"] else f" · {d['place']}")
-                   if i < seen else f"{nth(i + 1)} · ……"
+                   if i < seen(g) else f"{nth(i + 1)} · ……"
                    for i, d in enumerate(DAYS)]}
     if cmd == "card":
         here = offered(g)

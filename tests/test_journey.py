@@ -209,6 +209,113 @@ class JourneyTest(TestCase):
             self.do("knock", "--text", "当天就回")
             self.do("work")
 
+    def fill_pocket(self, first):
+        for i in range(first, 40):
+            self.do("knock", "--text", f"字条{i}")
+
+    def test_daily_journey_reopens_after_a_full_pocket(self):
+        with mock.patch.object(journey, "today", return_value="2027-01-01"):
+            self.do("new --scenario journey --seed 9 --daily")
+            self.do("resolve gate --choice A")
+            self.fill_pocket(0)
+            with self.assertRaisesRegex(ValueError, "明天再敲门"):
+                self.do("knock", "--text", "第四十一张")
+            self.assertTrue(self.do("status")["waiting"])
+            with self.assertRaisesRegex(ValueError, "等回信"):
+                self.do("resolve scales --choice A")
+        with mock.patch.object(journey, "today", return_value="2027-01-02"):
+            self.assertTrue(self.do("status")["waiting"])
+            page = self.do("knock", "--text", "早安")
+            self.assertEqual(page["day"], 2)
+            self.assertNotIn("waiting", page)
+            self.assertEqual(page["door"], [f"字条{i}" for i in range(40)] + ["早安"])
+            self.do("resolve scales --choice A")
+        kept = [text for _, text in load(self.path)["door"]]
+        self.assertEqual(kept, [f"字条{i}" for i in range(40)] + ["早安"])
+
+    def test_daily_long_shop_reopens_after_a_full_door(self):
+        from cristallizing import shop
+        with mock.patch.object(shop, "today", return_value="2027-01-01"):
+            self.do("new --seed 17 --daily")
+            self.do("advance --days 28")
+            self.fill_pocket(0)
+            with self.assertRaisesRegex(ValueError, "明天再敲"):
+                self.do("knock", "--text", "第四十一张")
+            with self.assertRaisesRegex(ValueError, "等回信"):
+                self.do("work")
+        with mock.patch.object(shop, "today", return_value="2027-01-02"):
+            self.assertTrue(self.do("status")["waiting"])
+            self.assertIn("收到回信", self.do("knock", "--text", "早安")["card"])
+            data = self.do("work")
+            self.assertNotIn("waiting", {k: v for k, v in data.items() if v})
+            self.assertEqual(len(load(self.path)["door"]), 41)
+            self.assertIn("门缝里有张字条 · 「早安」", data["notes"])
+            self.assertIn("门缝里有张字条 · 「字条0」", data["notes"])
+
+    def test_full_door_without_waiting_still_refuses_and_plain_weekly_reply_always_opens(self):
+        self.do("new --seed 17")
+        self.fill_pocket(0)
+        with self.assertRaisesRegex(ValueError, "先等店主看完"):
+            self.do("knock", "--text", "第四十一张")
+        self.path.unlink()
+        self.do("new --scenario journey --seed 9")
+        self.fill_pocket(0)
+        with self.assertRaisesRegex(ValueError, "先等赶路的人看完"):
+            self.do("knock", "--text", "第四十一张")
+        self.do("resolve gate --choice A")
+        self.assertEqual(self.do("knock", "--text", "回信")["day"], 2)
+
+    def hidden_while_waiting(self):
+        """第一日走完、还没有有效回信：只看得见第一日。"""
+        self.assertEqual(self.do("status")["day"], 1)
+        listing = "\n".join(self.do("map")["map"])
+        self.assertEqual(listing.count("……"), 9)
+        self.assertNotIn("两边的秤", listing)
+        with self.assertRaisesRegex(ValueError, "行囊里和眼前都没有"):
+            self.do("card J2")
+        self.assertIn("没敲开的结核", self.do("card J1")["card"])
+        text = "\n".join(self.do("papyrus")["papyrus"])
+        self.assertNotIn("第二日", text)
+        self.assertIn("第一日走完了，在等门外的人回信。", text)
+        self.assertNotIn("两边的秤", render(self.do("status")))
+        self.assertEqual(self.do("actions")["actions"], ["papyrus", "map", "status", "card J1"])
+
+    def shown_after_reply(self):
+        listing = "\n".join(self.do("map")["map"])
+        self.assertEqual(listing.count("……"), 8)
+        self.assertIn("第二日 · 两边的秤 · 长厅", listing)
+        self.assertIn("虫珀", self.do("card J2")["card"])
+        self.assertIn("第二日 · 还在路上。", self.do("papyrus")["papyrus"])
+        self.assertEqual(self.do("status")["day"], 2)
+
+    def test_waiting_hides_tomorrow_in_every_read(self):
+        self.do("new --scenario journey --seed 6")
+        self.do("keep J1")
+        self.do("resolve gate --choice A")
+        self.hidden_while_waiting()
+        self.do("knock", "--text", "回信")
+        self.shown_after_reply()
+
+    def test_daily_waiting_hides_tomorrow_until_the_next_day(self):
+        with mock.patch.object(journey, "today", return_value="2027-01-01"):
+            self.do("new --scenario journey --seed 6 --daily")
+            self.do("keep J1")
+            self.do("resolve gate --choice A")
+            self.hidden_while_waiting()
+            self.do("knock", "--text", "当天的字条")
+            self.hidden_while_waiting()
+        with mock.patch.object(journey, "today", return_value="2027-01-02"):
+            self.hidden_while_waiting()
+            self.do("knock", "--text", "隔天的回信")
+            self.shown_after_reply()
+
+    def test_solo_turns_the_page_at_once(self):
+        self.do("new --scenario journey --seed 6 --solo")
+        data = self.do("resolve gate --choice A")
+        self.assertEqual(data["day"], 2)
+        self.assertIn(cantos.DAYS[1]["scene"][0], data["notes"])
+        self.shown_after_reply()
+
     def test_flags(self):
         for cmd in ("new --scenario journey --solo --daily", "new --scenario shop --daily",
                     "new --scenario letter --daily", "work --daily"):

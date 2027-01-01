@@ -648,11 +648,14 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                 and text.isprintable() and "「" not in text and "」" not in text,
                 "请用 --text 留一句话，80 个字以内，不换行，不用直角引号。")
         door = g.setdefault("door", [])
-        require(g.get("unread", 0) < 40, "门缝里塞满了。先等店主看完。")
+        # new --daily：结账当天的敲门只留字条，隔天才接着开。
+        # 能让店重新开门的那一敲永远放行，哪怕门缝已经满了，否则店会被自己的字条堵死。
+        opens = bool(g.get("waiting")) and not (g.get("daily") and g.get("stopped") == today())
+        require(opens or g.get("unread", 0) < 40,
+                "门缝里塞满了。明天再敲，店就开门。" if g.get("waiting") else "门缝里塞满了。先等店主看完。")
         door.append([g["day"], text])
         g["unread"] = g.get("unread", 0) + 1
-        # new --daily：结账当天的敲门只留字条，隔天才接着开。
-        if not (g.get("daily") and g.get("waiting") and g.get("stopped") == today()):
+        if opens:
             g.pop("waiting", None)
             g.pop("stopped", None)
         return
