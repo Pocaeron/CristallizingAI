@@ -9,19 +9,19 @@ import secrets
 import sys
 import tempfile
 
-from . import voyage
+from . import crossings, voyage
 from .field import require
-from .shop import FACES, ORDINARY_COUNT, act, actions, item, new_game, view
+from .shop import FACES, act, actions, item, new_game, valid_origin, view
 
 READS = ("status", "actions", "ledger", "card")
-WRITES = ("buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
+WRITES = ("sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close")
 
 
 def parser():
     p = argparse.ArgumentParser(description="奇珍事务所 · 输入 status 看柜台，actions 看可用命令。")
     p.add_argument("command", choices=("new",) + READS + WRITES)
-    p.add_argument("target", nargs="?", help="标本或电报编号")
+    p.add_argument("target", nargs="?", help="标本编号、电报编号或考察站 north / andes")
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
@@ -71,7 +71,7 @@ def validate(g):
     for s in g["stones"].values():
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
-        require((s["source"] == "ithaca") == (s["grade"] >= ORDINARY_COUNT), "标本产地与编号不符。")
+        require(valid_origin(s["source"], s["grade"]), "标本产地与编号不符。")
     return g
 
 
@@ -89,8 +89,11 @@ def read(g, cmd, key):
 
 def run(args):
     cmd, key, path = args.command, args.target, args.save
-    require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve")),
-            "请检查命令是否需要标本或事件编号。")
+    if cmd == "dispatch":
+        require(key is None or key in crossings.SITES, "未知考察站。")
+    else:
+        require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
+                "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None), "种子和剧本只用于 new。")
     require(cmd == "advance" or args.days is None, "只有 advance 接受 --days。")
     require(cmd == "resolve" or not (args.choice or args.sell or args.observe), "回电参数仅供 resolve 使用。")
@@ -140,19 +143,23 @@ def render(data):
         lines += data["notes"]
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
-        if data["pending"] in voyage.STAGES:
+        if data["pending"] in voyage.STAGES + crossings.STAGES:
             lines.append("回电  " + "  /  ".join(data["actions"]))
             return "\n".join(lines)
         if "market" in data:
             lines.append(f"租金 240 于 {data['rent_day']} 日收取  ·  相机 / {data['camera']}")
-            lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  出海 −1100")
+            lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  考察 −1100")
             if "return_day" in data:
-                lines.append(f"预计 {data['return_day']} 日回船")
+                lines.append(f"{data['destination']} · 预计 {data['return_day']} 日归队")
             for key, (price, skin) in data["market"].items():
                 lines.append(f"集市  {key}  {price} 点  {skin}")
+        if "sight" in data:
+            lines.append(f"透视剩余 {data['sight']} 次")
+        if "seed_due" in data:
+            lines.append(f"种子将在 {data['seed_due']} 日醒来")
         for s in data.get("stock", []):
             label = s.get("name", s["skin"])
-            extra = s.get("Iris", "")
+            extra = "透视 · " + s["vision"] if "vision" in s else s.get("Iris", "")
             if "offer" in s:
                 extra += f"  报价 {s['offer']}"
             lines.append(f"店内  {s['id']}  {label}  {s['state']}  {extra}".rstrip())

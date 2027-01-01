@@ -1,6 +1,6 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
-from . import voyage
+from . import crossings, voyage
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 FACES = (
@@ -13,7 +13,19 @@ FACES = (
 )
 ORDINARY_COUNT = len(FACES)
 FACES += voyage.RELICS
-SOURCES = {"ithaca": voyage.PORT, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+CROSSING_OFFSET = len(FACES)
+FACES += crossings.RELICS
+SOURCES = {**crossings.SITES, **crossings.ORIGINS, "ithaca": voyage.PORT, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+
+
+def valid_origin(source, grade):
+    if grade < ORDINARY_COUNT:
+        return source in SOURCES and source not in ("ithaca", "mimir", "uku")
+    if grade < CROSSING_OFFSET:
+        return source == "ithaca"
+    if grade < CROSSING_OFFSET + len(crossings.NORTH):
+        return source == "mimir"
+    return source == "uku" and grade < len(FACES)
 
 
 def new_game(seed, scenario):
@@ -31,6 +43,7 @@ def new_game(seed, scenario):
 def lot(g, key, source):
     rng = draw(g, "stone", key)
     grade = rng.choices(range(6), weights={
+        "north": (10, 25, 42, 21, 2, 0), "andes": (18, 22, 33, 22, 5, 0),
         "market": (31, 34, 25, 9, 1, 0), "shore": (8, 17, 35, 32, 8, 0),
         "inlet": (0, 0, 15, 40, 45, 0), "chorus": (0, 0, 0, 0, 0, 1)
     }[source])[0]
@@ -65,6 +78,8 @@ def item(g, k):
             row["detail"] += "　" + s["inscription"]
         if s["state"] == "open" and g["phase"] in ("shop", "closing"):
             row["offer"] = quote(g, s)
+    elif s.get("seen"):
+        row["vision"] = face
     elif s["checked"]:
         row["Iris"] = ("见到连续色带，值得一开。" if s["hint"] else "没看见色带，我会压低出价。")
     if s["state"] == "raw" and g["phase"] in ("shop", "closing"):
@@ -81,6 +96,8 @@ def actions(g):
                 for sale in sales if sale or choice != "C"]
     if g["phase"] == "spring":
         return ["epilogue"]
+    if g["pending"] in crossings.STAGES:
+        return [f"resolve {g['pending']} --choice {c}" for c in crossings.choices(g)]
     if g["pending"] in voyage.STAGES:
         return [f"resolve {g['pending']} --choice {c}" for c in voyage.choices(g)]
     if g["pending"] == "tide":
@@ -92,11 +109,14 @@ def actions(g):
     cmds.append("work")
     if not g["trip"] and cash >= 1100 and g["day"] <= 25:
         cmds.append("dispatch")
+        cmds.extend("dispatch " + dest for dest in crossings.SITES if dest not in g.get("visited", []))
     cmds += ["buy " + k for k, s in market(g).items() if cash >= s["price"]]
     for k, s in g["stones"].items():
         if s["state"] == "raw":
             cmds.append("sell " + k)
-            if cash >= 40 and not s["checked"]:
+            if g.get("sight") and g["stones"]["N1"]["state"] == "kept" and not s.get("seen"):
+                cmds.append("sight " + k)
+            if cash >= 40 and not s["checked"] and not s.get("seen"):
                 cmds.append("inspect " + k)
             if cash >= 20:
                 cmds.append("open " + k)
@@ -117,11 +137,16 @@ def view(g):
     else:
         data["stock"] = [item(g, k) for k, s in g["stones"].items() if s["state"] not in ("sold", "sealed_sale")]
         data["journal"] = g["journal"]
+        if g.get("sight") and g["stones"]["N1"]["state"] == "kept":
+            data["sight"] = g["sight"]
+        if "due" in g.get("buried", {}):
+            data["seed_due"] = g["buried"]["due"]
         if g["phase"] == "shop":
             data["rent_day"] = ((g["day"] - 1) // 7 + 1) * 7
             data["market"] = {k: [s["price"], s["skin"]] for k, s in market(g).items()}
             if g["trip"]:
                 data["return_day"] = g["trip"]["launch"] + 3
+                data["destination"] = crossings.SITES.get(g["trip"].get("site"), "雾湾岛")
     if g["phase"] == "shop":
         data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -1100}
     data["actions"] = actions(g)
@@ -151,17 +176,30 @@ def day_passes(g):
             close(g)
         return
     g["day"] += 1
+    grew = crossings.sprout(g, CROSSING_OFFSET)
     if g["trip"] and g["day"] == g["trip"]["launch"] + 3:
         team = g["trip"]
-        source = land(g)
+        site = team.get("site")
+        if site:
+            source = site
+            g.update(trip=None, camera="店内")
+            g["notes"].append("Finn 和 Hazel 从" + crossings.SITES[site] + "带回一枚结核。")
+        else:
+            source = land(g)
         if source:
             key = "F" + str(g["day"])
             g["stones"][key] = lot(g, key, source)
             g["notes"].append(f"{key} 已入库，等待开石。")
+        if site:
+            sale = next((f"她的柜台上放着 {k} 的旧价签。" for k, s in g["stones"].items()
+                         if s["state"] in ("sold", "sealed_sale")), "她的柜台上放着一枚褪色的旧价签。")
+            crossings.arrive(g, site, sale)
+            return grew
         anchor = next((f"{k} · {FACES[s['grade']][0]}" for k, s in g["stones"].items()
                        if s["state"] == "kept"), None)
         voyage.offer(g, team["launch"], team["route"], anchor)
     check_camp(g)
+    return grew
 
 
 def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1):
@@ -171,6 +209,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(key and key == g["pending"], "待决事件编号不符。")
         if key == "E18":
             letter_reply(g, choice, sale, unlock, observe)
+        elif key in crossings.STAGES:
+            require(not (sale or unlock or observe), "本站电报只接受 --choice。")
+            crossings.reply(g, choice, CROSSING_OFFSET)
         elif key in voyage.STAGES:
             require(not (sale or unlock or observe), "海上电报只接受 --choice。")
             voyage.reply(g, choice, ORDINARY_COUNT)
@@ -194,8 +235,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(g["phase"] != "spring", "请用 epilogue 取回相机。")
         for _ in range(days):
             was_away = bool(g["trip"])
-            day_passes(g)
-            if (g["phase"] in ("end", "spring", "closing") or g["pending"]
+            grew = day_passes(g)
+            if (grew or g["phase"] in ("end", "spring", "closing") or g["pending"]
                     or (was_away and not g["trip"]) or g["cash"] < 0):
                 break
         return
@@ -212,8 +253,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"].append("给旧标本补好标签，收到 120 点。")
     elif cmd == "dispatch":
         post(g, -1100, "Finn 与 Hazel 三日短约含往返")
-        g.update(camera="随队", trip=dict(launch=g["day"], route=None))
-        g["notes"].append("Finn 和 Hazel 启程。你可以继续经营。")
+        g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key))
+        g["notes"].append("Finn 和 Hazel 启程前往" + crossings.SITES.get(key, "雾湾岛") + "。你可以继续经营。")
     elif cmd == "buy":
         s = market(g)[key]
         post(g, -s["price"], "买入 " + key)
@@ -221,6 +262,11 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"].append(f"{key} 已收货。可请 Iris 鉴定，或直接开石。")
     else:
         s = g["stones"][key]
+        if cmd == "sight":
+            s["seen"] = True
+            g["sight"] -= 1
+            g["notes"].append(f"透过空眼石看见了 {FACES[s['grade']][0]}。剩余 {g['sight']} 次。")
+            return
         if cmd == "inspect":
             post(g, -40, "Iris 鉴定 " + key)
             probable = s["grade"] >= 2

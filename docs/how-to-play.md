@@ -29,10 +29,22 @@ python3 -m cristallizing card G1 --save first.save.json
 | `card G1` | 免费 | 输出文字标本卡，已开后售出的也能查 |
 | `work` | 收入 120 点，1 天 | 整理旧标本，不限次数 |
 | `dispatch` | 1,100 点，1 天 | 签下 Finn 和 Hazel 的三天短约。第 25 天是最后出发日 |
+| `dispatch north` | 1,100 点，1 天 | 三日考察，前往北境白鸦峡湾，每季一次 |
+| `dispatch andes` | 1,100 点，1 天 | 三日考察，前往安第斯倒雨谷，每季一次 |
 | `resolve tide --choice A` | 原定费用已付 | 按电报选项回信。选 B 需再付 650 点 |
 | `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
 
 短约占用相机。队伍在外期间照常经营，日历共用。新货进店后不会自动开石或出售。营业季和下面的短篇各有独立剧情，互不继承。
+
+### 两封远方的明信片
+
+> 白鸦峡湾来信 · 「我寄了两张照片。请记住第一张上的东西，尤其是从左往右的顺序。」
+>
+> 倒雨谷来信 · 「地下也有一家和我们一样的店。问我怎么认出来的？门上贴着我昨天刚撕下来的价签。」
+
+在营业季中用 `dispatch north` 或 `dispatch andes` 出发，然后输入 `advance --days 3`，或趁这几天继续经营。两地均在归队时收到一封可选来信，拒绝即结束该站本季的故事。每次回电前用 `status` 读现场提示，选项会根据上一步变化。
+
+旅途中遇到的新物件默认锁进私人抽屉。若有物件赋予额外动作，移出抽屉后能力会暂停，放回也不会重置已用次数。若柜台上出现收获日期，批量推进会在那一天停下。第 28 天带回的种子会立即结算。
 
 ### 码头传闻
 
@@ -64,3 +76,9 @@ python3 -m cristallizing advance --days 3 --save letter.save.json
 - 命令加 `--json` 可读结构化结果。失败时返回非零退出码，错误写入标准错误。脚本应在失败时停下。用 `status --json` 的 `revision` 配合 `--revision 版本号` 防止误操作旧局面。
 - 写操作可附 `--request-id 唯一编号`。重复的同一请求返回首次收据，可能与当前状态不同。请求号不可换动作复用。开局与只读操作不接受请求号。
 - 运行 `python3 -m unittest -v` 可检查两个剧本。首版只有一季，员工采用按次短约。跨年经营、自由命名、全球航线与可分享的图像卡片仍在设计中。
+
+## 创作取材
+
+白鸦峡湾以[《散文埃达》中奥丁在密米尔之井求取智慧的情节](https://faculty.washington.edu/balick/astro190/Guest_Lectures2019/2019.Gylfaginning%20Creation%2C%20Old%20Norse%20myth.pdf)为灵感。
+
+倒雨谷分别借用了两个意象。[秘鲁文化部关于克丘亚人的资料](https://bdpi.cultura.gob.pe/pueblos/quechuas)介绍了下方或内部的世界 Uku Pacha。[拉尔科博物馆的帕拉卡斯织幔展签](https://www.museolarco.org/en/exhibition/permanent-exhibition/masterpieces/paracas-mantle/)讲述了亡者象征性地化作种子。两份资料的文化背景不同。地下矿石店、前任店主、分水规则与幻想矿物都是本游戏原创。

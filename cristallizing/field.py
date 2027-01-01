@@ -89,7 +89,7 @@ def fair(g):
 
 def check_camp(g):
     team = g["trip"]
-    if not team:
+    if not team or team.get("site"):
         return
     if g["day"] == team["launch"] + 2:
         g["pending"] = "tide"
@@ -112,6 +112,6 @@ def land(g):
         g["notes"].append("Hazel 拍到两排蓝色石壳，带回一枚拇指宽的样本。")
         return "inlet"
     g["notes"].append("涨潮那一刻，整片崖壁响了。成千上万枚空腔在海水里一起鸣唱。")
-    label = "复访" if g["journal"] else "首次近距离记录"
+    label = "复访" if any("雾湾岛「鸣潮壁」" in entry for entry in g["journal"]) else "首次近距离记录"
     g["journal"].append(f"秋 {g['day']} · 雾湾岛「鸣潮壁」{label}，样本与现场底片各一。")
     return "chorus"
