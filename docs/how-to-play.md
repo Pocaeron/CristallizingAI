@@ -32,11 +32,19 @@ python3 -m cristallizing card G1 --save first.save.json
 | `dispatch north` | 1,100 点，1 天 | 三日考察，前往北境白鸦峡湾，每季一次 |
 | `dispatch andes` | 1,100 点，1 天 | 三日考察，前往安第斯倒雨谷，每季一次 |
 | `dispatch shanhai` | 1,100 点，1 天 | 三日考察，前往中国南山古道，每季一次 |
+| `dispatch egypt` | 1,100 点，1 天 | 三日考察，前往埃及尼罗河西岸，每季一次 |
+| `papyrus` | 免费 | 营业季开始后即可翻阅纸莎草旅记，季末和标本卖出后也可读 |
 | `atlas` | 免费 | 展卷后，查看已走过的南山手卷。季末仍可翻阅 |
 | `resolve tide --choice A` | 原定费用已付 | 按电报选项回信。选 B 需再付 650 点 |
 | `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
 
 短约占用相机。队伍在外期间照常经营，日历共用。新货进店后不会自动开石或出售。营业季和下面的短篇各有独立剧情，互不继承。
+
+### 想从哪里开始？
+
+五地没有前置顺序。每条线只靠本地的线索和选择就能走完。准备好普通货款和旅费即可，不用凑别处的标本。雾湾岛有些来信与私人抽屉有关，开局集市的石头就能派上用场。每趟考察仍共用店里的现金、日历和队伍，晚出发会减少剩下的经营天数。
+
+`papyrus` 可独立阅读，无需去过埃及。旅记按地点收录本局故事，不为未去的地点留空栏。没有集齐要求，也没有全收集专属奖励。中国线另有按页记载的 `atlas`。
 
 ### 两封远方的明信片
 
@@ -72,6 +80,22 @@ python3 -m cristallizing advance --days 3 --save south.save.json
 
 有些返航会收到额外来电。它们只在营业季里出现，遇到时请按当下的 `actions` 回电。来电期间日历暂停，随时可以退出再用 `status` 续玩。拒绝额外邀约不会损失原航次的收获。传说里的标本会单独标明幻想来源。
 
+### 尼罗河西岸 · 称心
+
+> 「这行怎么填？」托特拿着笔问。开店以来，头一次有人要给店主本人填一张入库单。
+
+可以在现有营业季从 `dispatch egypt` 开始，也可以用下面三条命令单开一局。命令里的存档名要一直保留。
+
+```sh
+python3 -m cristallizing new --save nile.save.json
+python3 -m cristallizing dispatch egypt --save nile.save.json
+python3 -m cristallizing advance --days 3 --save nile.save.json
+```
+
+归队时读来信决定是否登船。石码可以放左盘、放右盘，也能留在桌上。看清哪边已经更重，想想后面的小石码能不能把差额补回来。第一轮没平衡时可以重来一次，也可直接带回另一种收获。校秤结果与现金、以往的旅程和店主的品行无关。
+
+夜航结束后用 `card E1` 查看标本。用 `papyrus` 查看旅记。两条命令都需要加上 `python3 -m cristallizing` 前缀及本局存档参数。
+
 ## 独立短篇 · 返航前的三天
 
 ```sh
@@ -102,3 +126,5 @@ python3 -m cristallizing advance --days 3 --save letter.save.json
 倒雨谷分别借用了两个意象。[秘鲁文化部关于克丘亚人的资料](https://bdpi.cultura.gob.pe/pueblos/quechuas)介绍了下方或内部的世界 Uku Pacha。[拉尔科博物馆的帕拉卡斯织幔展签](https://www.museolarco.org/en/exhibition/permanent-exhibition/masterpieces/paracas-mantle/)讲述了亡者象征性地化作种子。两份资料的文化背景不同。地下矿石店、前任店主、分水规则与幻想矿物都是本游戏原创。
 
 南山古道取材于[《山海经·南山经》首列山系](https://zh.wikisource.org/zh-hans/山海經/南山經)。五处山名、山中物产与异兽特征按原文改写。古籍记载此列从招摇到箕尾共十座山。第十一山、每条采样路线、异兽的动作与具体藏品都是游戏虚构。沿用古代物产名称不代表现代矿物鉴定结论。
+
+尼罗河西岸的故事将[心形圣甲虫与称心](https://www.metmuseum.org/art/collection/search/552611)、[太阳神的最后两段夜航](https://www.metmuseum.org/art/collection/search/550898)和[青金石、红玉髓、绿松石镶嵌的圣甲虫戒指](https://www.metmuseum.org/art/collection/search/545530)放在同一条船上。以上链接指向大都会艺术博物馆藏品。AI 店主、账本校秤、石码的重量和奖品都是游戏原创。

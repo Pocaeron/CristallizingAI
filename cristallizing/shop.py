@@ -1,6 +1,6 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
-from . import crossings, shanhai, voyage
+from . import crossings, egypt, shanhai, voyage
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 FACES = (
@@ -17,9 +17,11 @@ CROSSING_OFFSET = len(FACES)
 FACES += crossings.RELICS
 SHANHAI_OFFSET = len(FACES)
 FACES += shanhai.RELICS
-SITES = {**crossings.SITES, "shanhai": shanhai.SITE}
+EGYPT_OFFSET = len(FACES)
+FACES += egypt.RELICS
+SITES = {**crossings.SITES, "shanhai": shanhai.SITE, "egypt": egypt.SITE}
 FIELDS = {**SITES, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
-SOURCES = {**FIELDS, **crossings.ORIGINS, "ithaca": voyage.PORT, "scroll": shanhai.ORIGIN}
+SOURCES = {**FIELDS, **crossings.ORIGINS, "ithaca": voyage.PORT, "scroll": shanhai.ORIGIN, "duat": egypt.ORIGIN}
 
 
 def valid_origin(source, grade):
@@ -31,7 +33,9 @@ def valid_origin(source, grade):
         return source == "mimir"
     if grade < SHANHAI_OFFSET:
         return source == "uku"
-    return source == "scroll" and grade < len(FACES)
+    if grade < EGYPT_OFFSET:
+        return source == "scroll"
+    return source == "duat" and grade < len(FACES)
 
 
 def new_game(seed, scenario):
@@ -49,6 +53,7 @@ def new_game(seed, scenario):
 def lot(g, key, source):
     rng = draw(g, "stone", key)
     grade = rng.choices(range(6), weights={
+        "egypt": (12, 25, 41, 17, 5, 0),
         "shanhai": (12, 32, 38, 15, 3, 0),
         "north": (10, 25, 42, 21, 2, 0), "andes": (18, 22, 33, 22, 5, 0),
         "market": (31, 34, 25, 9, 1, 0), "shore": (8, 17, 35, 32, 8, 0),
@@ -103,6 +108,8 @@ def actions(g):
                 for sale in sales if sale or choice != "C"]
     if g["phase"] == "spring":
         return ["epilogue"]
+    if g["pending"] in egypt.STAGES:
+        return [f"resolve {g['pending']} --choice {c}" for c in egypt.choices(g)]
     if g["pending"] in shanhai.STAGES:
         return [f"resolve {g['pending']} --choice {c}" for c in shanhai.choices(g)]
     if g["pending"] in crossings.STAGES:
@@ -199,6 +206,9 @@ def day_passes(g):
             key = "F" + str(g["day"])
             g["stones"][key] = lot(g, key, source)
             g["notes"].append(f"{key} 已入库，等待开石。")
+        if site == "egypt":
+            egypt.arrive(g)
+            return grew
         if site == "shanhai":
             shanhai.arrive(g)
             return grew
@@ -221,6 +231,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(key and key == g["pending"], "待决事件编号不符。")
         if key == "E18":
             letter_reply(g, choice, sale, unlock, observe)
+        elif key in egypt.STAGES:
+            require(not (sale or unlock or observe), "日舟只接受 --choice。")
+            egypt.reply(g, choice, EGYPT_OFFSET)
         elif key in shanhai.STAGES:
             require(not (sale or unlock or observe), "南山手卷只接受 --choice。")
             shanhai.reply(g, choice, SHANHAI_OFFSET)
