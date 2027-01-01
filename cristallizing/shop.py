@@ -3,6 +3,7 @@
 from . import crossings, egypt, shanhai, voyage
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
+RENT = 240
 FACES = (
     ("实心灰石", "敲了半天，只露出一道短短的白脉。", 45),
     ("白砂糖", "小晶簇密密挤着，像刚撒上去的糖。", 220),
@@ -36,6 +37,10 @@ def valid_origin(source, grade):
     if grade < EGYPT_OFFSET:
         return source == "scroll"
     return source == "duat" and grade < len(FACES)
+
+
+def rent_day(g):
+    return ((g["day"] - 1) // 7 + 1) * 7
 
 
 def new_game(seed, scenario):
@@ -72,12 +77,16 @@ def market(g):
     return {k: lot(g, k, "market") for k in keys if k not in g["stones"]}
 
 
-def quote(g, s):
+def sale_percent(g):
     # 同一周卖得越多，下一件折让越大。报价在成交前可见。
     start = (g["day"] - 1) // 7 * 7 + 1
     sold = sum(1 for day, _, desc in g["ledger"] if day >= start and desc.startswith("成交 "))
+    return max(50, 100 - sold * 15)
+
+
+def quote(g, s):
     value = 110 if s["state"] == "raw" else FACES[s["grade"]][2]
-    return value * max(50, 100 - sold * 15) // 100
+    return value * sale_percent(g) // 100
 
 
 def item(g, k):
@@ -158,7 +167,7 @@ def view(g):
         if "due" in g.get("buried", {}):
             data["seed_due"] = g["buried"]["due"]
         if g["phase"] == "shop":
-            data["rent_day"] = ((g["day"] - 1) // 7 + 1) * 7
+            data["rent_day"] = rent_day(g)
             data["market"] = {k: [s["price"], s["skin"]] for k, s in market(g).items()}
             if g["trip"]:
                 data["return_day"] = g["trip"]["launch"] + 3
@@ -180,8 +189,8 @@ def day_passes(g):
         letter_day(g)
         return
     if g["day"] % 7 == 0:
-        post(g, -240, "周租")
-        g["notes"].append("扣除周租 240。")
+        post(g, -RENT, "周租")
+        g["notes"].append(f"扣除周租 {RENT}。")
         if g["cash"] < 0:
             g["notes"].append("已欠租。可接 work 整理旧标本，或卖出已开石料。")
     if g["day"] == 28:

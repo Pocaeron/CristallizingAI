@@ -14,6 +14,22 @@ python3 -m cristallizing card G1 --save first.save.json
 
 这几步仅示范语法。可跳过鉴定，也可在开石前原封卖掉。每一步看输出中的「可选」，再决定接下来做什么。查看已有存档请用 `status`。
 
+## 经营手记
+
+> 归途　/　记忆与智慧　/　死亡与新生　/　见闻与取舍　/　重量与选择
+
+五个题签常驻页眉，不记录完成度。用开店时的存档随时翻阅，等回电、最后结账、打烊后和独立短篇都可以。翻页不收费、不走日历、不改存档。中途离开后用 `status` 重读来电。
+
+```sh
+python3 -m cristallizing journal --save first.save.json
+python3 -m cristallizing journal full --save first.save.json
+python3 -m cristallizing journal --json --save first.save.json
+```
+
+- `journal` 看现金增减、收支、成交和最近一张收据。营业季还会列出库存、私人抽屉、下笔成交比例和归队日期。短篇改记 B17、工资和尾款。
+- `journal full` 另附逐笔流水和每笔过后的余额。期初单列，收入含成交款。现金增减等于收入减支出，留下的石头多少钱也不折进现金。预留租金只供参考，实际扣款在周末。
+- AI 店主可在交班时读一次摘要。需要查账再用 `full`，想讲一路上的故事就翻 `papyrus`。
+
 ## 营业规则
 
 起始 3,000 点。每周三枚新货，第 7、14、21、28 天工作结束后各收 240 点租金。集市每周换货，同周卖得越多，后面的报价越低。负余额记欠租，可继续接活。最后一天有待处理存货时会停在结账阶段，卖完或留好后用 `close` 打烊。

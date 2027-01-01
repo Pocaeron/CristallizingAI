@@ -9,19 +9,19 @@ import secrets
 import sys
 import tempfile
 
-from . import crossings, egypt, shanhai, voyage
+from . import crossings, egypt, journal, shanhai, voyage
 from .field import require
-from .shop import FACES, SITES, act, actions, item, new_game, valid_origin, view
+from .shop import FACES, RENT, SITES, act, actions, item, new_game, valid_origin, view
 
-READS = ("papyrus", "atlas", "status", "actions", "ledger", "card")
+READS = ("journal", "papyrus", "atlas", "status", "actions", "ledger", "card")
 WRITES = ("sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close")
 
 
 def parser():
-    p = argparse.ArgumentParser(description="奇珍事务所 · 输入 status 看柜台，actions 看可用命令。")
+    p = argparse.ArgumentParser(description="奇珍事务所 · 输入 status 看柜台，journal 翻经营手记，actions 看可用命令。")
     p.add_argument("command", choices=("new",) + READS + WRITES)
-    p.add_argument("target", nargs="?", help="标本编号、电报编号或考察站 north / andes / shanhai / egypt")
+    p.add_argument("target", nargs="?", help="journal 可加 full 查看明细，其他命令可填标本编号、电报编号或考察站 north / andes / shanhai / egypt")
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
@@ -76,6 +76,8 @@ def validate(g):
 
 
 def read(g, cmd, key):
+    if cmd == "journal":
+        return journal.read(g, full=key == "full")
     if cmd == "papyrus":
         return egypt.papyrus(g, FACES)
     if cmd == "atlas":
@@ -93,7 +95,9 @@ def read(g, cmd, key):
 
 def run(args):
     cmd, key, path = args.command, args.target, args.save
-    if cmd == "dispatch":
+    if cmd == "journal":
+        require(key in (None, "full"), "请用 journal 看摘要，或 journal full 看明细。")
+    elif cmd == "dispatch":
         require(key is None or key in SITES, "未知考察站。")
     else:
         require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
@@ -136,6 +140,8 @@ def run(args):
 
 
 def render(data):
+    if data.get("kind") == "business_journal":
+        return journal.render(data)
     if "papyrus" in data:
         return "\n".join(data["papyrus"])
     if "atlas" in data:
@@ -155,7 +161,7 @@ def render(data):
             lines.append("回电  " + "  /  ".join(data["actions"]))
             return "\n".join(lines)
         if "market" in data:
-            lines.append(f"租金 240 于 {data['rent_day']} 日收取  ·  相机 / {data['camera']}")
+            lines.append(f"租金 {RENT} 于 {data['rent_day']} 日收取  ·  相机 / {data['camera']}")
             lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  考察 −1100")
             if "return_day" in data:
                 lines.append(f"{data['destination']} · 预计 {data['return_day']} 日归队")
@@ -175,7 +181,7 @@ def render(data):
     if data["actions"]:
         lines.append("可选  " + "  /  ".join(data["actions"]))
     else:
-        lines.append("已打烊。仍可查看 status、ledger 和已开标本的 card。")
+        lines.append("已打烊。仍可查看 journal、status、ledger 和已开标本的 card。")
     return "\n".join(lines)
 
 
