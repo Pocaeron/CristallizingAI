@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from cristallizing.__main__ import parser, render, run
-from cristallizing.crossings import MARKS
+from cristallizing.shop import travel
 
 
 class CrossingTest(TestCase):
@@ -27,15 +27,22 @@ class CrossingTest(TestCase):
             self.do(cmd)
         self.assertEqual(before, self.save.read_bytes())
 
+    def fund(self, amount):
+        g = json.loads(self.save.read_text(encoding="utf-8"))
+        g["cash"] += amount
+        g["ledger"].append([g["day"], amount, "测试拨款"])
+        self.save.write_text(json.dumps(g, ensure_ascii=False), encoding="utf-8")
+
     def start(self, site, late=False):
         self.save.unlink(missing_ok=True)
-        self.do("new --seed hi")
+        opened = self.do("new --seed hi --plain")
+        self.first_day = [skin.split(" · ")[0] for _, skin in opened["market"].values()]
         if late:
-            self.do("advance --days 24")
+            self.do(f"advance --days {27 - travel(site)}")
         self.do("dispatch " + site)
         self.reject("dispatch")
         arrival = self.do("advance --days 28")
-        self.assertEqual(arrival["day"], 28 if late else 4)
+        self.assertEqual(arrival["day"], 28 if late else 1 + travel(site))
         self.assertEqual(arrival["camera"], "店内")
         self.assertEqual(arrival["stock"][0]["state"], "raw")
         self.reject("advance")
@@ -44,16 +51,21 @@ class CrossingTest(TestCase):
 
     def north(self, pay=False, wrong=False):
         info = self.do("resolve snow --choice B")
-        marks = info["notes"][3].split()[1::2]
+        self.assertNotIn("金褐 /", render(info))
+        frost = json.loads(self.save.read_text(encoding="utf-8"))["frost"]
+        first = self.first_day
+        self.assertEqual(frost["answer"], first[frost["ask"]])
         cmd = "resolve well --choice " + ("B" if pay else "A") + " --request-id fee"
         quiz = self.do(cmd)
         self.assertEqual(self.do(cmd), quiz)
         self.assertEqual(self.do("status"), quiz)
         self.assertEqual(quiz["cash"], info["cash"] - 360 * pay)
-        self.assertEqual("拓片" in render(quiz), pay)
-        pos = int(quiz["notes"][-2].split()[1]) - 1
-        answer = "ABC"[(MARKS.index(marks[pos]) + int(wrong)) % 3]
-        return self.do("resolve rune --choice " + answer)
+        self.assertEqual("包纸摊在井沿上" in render(quiz), pay)
+        self.assertIn(f"G{frost['ask'] + 1}", render(quiz))
+        options = frost["options"]
+        self.assertEqual((len(set(options)), frost["answer"] in options), (3, True))
+        pick = options.index(frost["answer"])
+        return self.do("resolve rune --choice " + "ABC"[(pick + int(wrong)) % 3])
 
     def test_quiz(self):
         for pay, wrong in product([False, True], repeat=2):
@@ -72,19 +84,19 @@ class CrossingTest(TestCase):
         self.north()
         self.do("resolve dawn --choice B")
         self.do("release N1 --unlock")
-        self.reject("sight F4")
+        self.reject("sight F5")
         self.do("keep N1")
-        got = self.do("sight F4")
-        self.assertEqual((got["day"], got["sight"]), (4, 2))
-        self.reject("sight F4")
-        self.reject("inspect F4")
-        self.assertEqual(self.do("open F4")["stock"][0]["name"], got["stock"][0]["vision"])
+        got = self.do("sight F5")
+        self.assertEqual((got["day"], got["sight"]), (5, 2))
+        self.reject("sight F5")
+        self.reject("inspect F5")
+        self.assertEqual(self.do("open F5")["stock"][0]["name"], got["stock"][0]["vision"])
         self.do("buy G1")
-        self.do("buy G2")
         self.do("sight G1")
+        self.do("buy G2")
         self.do("sight G2")
-        self.do("buy G3")
-        self.reject("sight G3")
+        self.do("buy G4")
+        self.reject("sight G4")
 
     def test_decline(self):
         for site, event in [("north", "snow"), ("andes", "stairs")]:
@@ -107,9 +119,9 @@ class CrossingTest(TestCase):
                 self.reject("resolve harvest --choice A")
                 if z == "B":
                     self.reject("card U1")
-                    self.assertEqual(got["seed_due"], 7)
+                    self.assertEqual(got["seed_due"], 13)
                     got = self.do("advance --days 28")
-                    self.assertEqual(got["day"], 7)
+                    self.assertEqual(got["day"], 13)
                     self.assertNotIn("seed_due", got)
                 self.assertEqual(got["cash"], start["cash"] + (550 if x+y+z == "AAA" else 0))
                 self.reject("sell U1")
@@ -130,14 +142,14 @@ class CrossingTest(TestCase):
         self.start("andes")
         for step in ["stairs B", "water1 B", "water2 B", "harvest B"]:
             self.do("resolve " + step.replace(" ", " --choice "))
+        self.fund(3000)
         self.do("dispatch north")
+        self.assertEqual(self.do("advance --days 7")["day"], 13)
         arrival = self.do("advance --days 7")
-        self.assertEqual(arrival["pending"], "snow")
+        self.assertEqual((arrival["day"], arrival["pending"]), (14, "snow"))
         self.assertIn("地下的穗", self.do("card U1")["card"])
         self.do("resolve snow --choice B")
         self.do("resolve well --choice C")
-        for _ in range(12):
-            self.do("work")
         self.do("dispatch")
         # Old saves from before the update have no site field.
         old = json.loads(self.save.read_text(encoding="utf-8"))

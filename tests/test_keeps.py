@@ -111,7 +111,7 @@ class KeepsTest(TestCase):
 
     def test_deed_changes_the_ending(self):
         import json
-        self.do("new --seed 8 --name 余温")
+        self.do("new --seed 8 --name 余温 --plain")
         g = json.loads(self.save.read_text(encoding="utf-8"))
         g["cash"] += DEED
         g["ledger"].append([1, DEED, "测试拨款"])

@@ -1,6 +1,6 @@
 """雾湾岛的另一张提货单。仅在返航时检查一次，不推进店内日历。"""
 
-from .field import draw, post, require
+from .field import draw, pause, post, require, stamp
 
 STAGES = ("wake", "eye", "reef", "loom")
 FEE = 300
@@ -60,7 +60,7 @@ def reply(g, choice, offset):
         if choice == "A":
             g["pending"] = None
             notes.append("碎纸落进篓里。六点零八分。Finn 回过头来问，老板，你刚才叫我？")
-            g["journal"].append(f"秋 {g['day']} · 第二张提货单已撕毁。")
+            g["journal"].append(f"{stamp(g['day'])} · 第二张提货单已撕毁。")
             return
         g["pending"] = "eye"
         notes += [
@@ -114,5 +114,6 @@ def reply(g, choice, offset):
             line = "风把货吹回了昨天。Hazel 摊开手，" + ("掌心空空。" if relic is None else "露出蜂蜡里的一粒盐。")
         result = keep(g, relic, offset, line) if relic is not None else "第二张提货单已作废。"
         notes += [line, result, "六点零八分。码头的钟走了一格。两张船票叠在一起，恰好只有一张的厚度。"]
-        g["journal"].append(f"秋 {g['day']} · 伊塔卡 · {RELICS[relic][0] if relic is not None else '空船归港'}")
+        g["journal"].append(f"{stamp(g['day'])} · 伊塔卡 · {RELICS[relic][0] if relic is not None else '空船归港'}")
         g["pending"] = None
+        pause(g, "story")

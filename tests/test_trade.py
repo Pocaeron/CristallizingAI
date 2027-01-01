@@ -165,7 +165,7 @@ class CounterTest(TestCase):
                 for cmd in ("buy", "open", "keep"):
                     act(g, cmd, "G1")
             act(g, "dispatch", site)
-            act(g, "advance", days=3)
+            act(g, "advance", days=12 if site else 3)
             if not site:
                 act(g, "resolve", "tide", choice="B")
                 act(g, "advance")
