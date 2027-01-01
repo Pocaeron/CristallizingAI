@@ -96,13 +96,28 @@ def deed_cost(g):
     return DEED - (SPRING_RENT if g.get("lease") == "renew" else 0)
 
 
+REDEEM_MIN = 200
+
+
+def sale_price(g, k):
+    """旧存档没记成交价时，从最近的成交记录里找。"""
+    paid = g["stones"][k].get("sold_for")
+    if paid is not None:
+        return paid
+    return next((n for _, n, desc in reversed(g["ledger"]) if desc == "成交 " + k), None)
+
+
 def redeem_cost(g, k):
-    """赎回价是当初成交价的两倍。旧存档没记成交价，就从流水里找。"""
-    s = g["stones"][k]
-    paid = s.get("sold_for")
+    return max(REDEEM_MIN, (sale_price(g, k) or 0) * 2)
+
+
+def redeem_quote(g, k):
+    paid = sale_price(g, k)
     if paid is None:
-        paid = next((n for _, n, desc in reversed(g["ledger"]) if desc == "成交 " + k), 0)
-    return max(200, paid * 2)
+        return f"原成交价未记，按最低赎回价 {REDEEM_MIN} 点计。"
+    if paid * 2 < REDEEM_MIN:
+        return f"原成交价 {paid} 点，翻倍后为 {paid * 2} 点，按最低赎回价 {REDEEM_MIN} 点计。"
+    return f"原成交价 {paid} 点，按两倍赎回，共 {redeem_cost(g, k)} 点。"
 
 
 def valid_words(text):
@@ -828,9 +843,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         cost = redeem_cost(g, key)
         post(g, -cost, "赎回 " + key)
         who = s.get("buyer")
-        g["notes"].append(
-            f"{who} 想了很久，把 {key} 包回原来那张纸里。你付了 {cost} 点，是当初的两倍。" if who else
-            f"你在集市尽头找到了收走 {key} 的行商。他开口要 {cost} 点，一点不让。")
+        g["notes"].append(f"{who} 想了很久，把 {key} 包回原来那张纸里。" if who else
+                          f"你在集市尽头找到了收走 {key} 的行商。")
+        g["notes"].append(redeem_quote(g, key))
         g["notes"].append(f"{key} 回来了，锁进私人抽屉。下回再卖出去，就赎不回来了。")
         s.update(state="kept", redeemed=True)
         return

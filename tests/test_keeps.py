@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from cristallizing.__main__ import parser, render, run
-from cristallizing.shop import DEED, SPRING_RENT
+from cristallizing.shop import DEED, SPRING_RENT, redeem_cost, redeem_quote
 
 
 class KeepsTest(TestCase):
@@ -76,6 +76,37 @@ class KeepsTest(TestCase):
         again = self.do("sell G1")
         self.assertNotIn("redeem G1", again["actions"])
         self.assertIn("赎回过一次", self.reject("redeem G1"))
+
+    def test_arlo_jade_floor_is_quoted_before_and_after_redemption(self):
+        self.do("new --seed 97")
+        self.do("buy G1")
+        self.do("open G1")
+        self.do("list G1 --price 49")
+        sale = self.do("work")
+        self.assertIn("Arlo 带走了 G1，付了 49 点。", sale["notes"])
+        before = self.save.read_bytes()
+        card = render(self.do("card G1"))
+        quote = self.do("ledger G1")
+        self.assertEqual(quote["redeem_cost"], 200)
+        self.assertEqual(before, self.save.read_bytes())
+        self.assertIn("青玉", card)
+        result = self.do("redeem G1")
+        self.assertEqual(result["cash"], sale["cash"] - 200)
+        for text in (render(quote), render(result)):
+            self.assertIn("原成交价 49 点，翻倍后为 98 点，按最低赎回价 200 点计", text)
+            self.assertNotIn("是当初的两倍", text)
+        self.assertEqual(card, render(self.do("card G1")))
+        self.reject("ledger G1")
+        self.assertIn("最低 200 点", render(self.do("guide")))
+
+    def test_redemption_boundary_and_old_ledger(self):
+        for price, cost in [(49, 200), (99, 200), (100, 200), (101, 202)]:
+            g = {"stones": {"G1": {}}, "ledger": [[1, 17, "成交 G1"], [2, price, "成交 G1"], [3, 99, "成交 G10"]]}
+            self.assertEqual(redeem_cost(g, "G1"), cost)
+            quote = redeem_quote(g, "G1")
+            self.assertIn(f"原成交价 {price} 点", quote)
+            self.assertIn(f"{cost} 点", quote)
+            self.assertEqual("最低赎回价" in quote, price < 100)
 
     def test_redeem_from_a_named_buyer_and_not_sealed_sales(self):
         self.do("new --scenario shop --seed demo")

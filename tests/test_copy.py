@@ -4,7 +4,7 @@ from unittest import TestCase
 
 from cristallizing import trade
 from cristallizing.__main__ import parser, render, run
-from cristallizing.shop import FACES, GLIMPSES, ORDINARY_COUNT, glimpse
+from cristallizing.shop import new_game, FACES, GLIMPSES, ORDINARY_COUNT, glimpse
 
 
 class CopyTest(TestCase):
@@ -98,7 +98,44 @@ class CopyTest(TestCase):
         lines = [line for p in trade.PEOPLE.values() for line in p["why"] + p["visits"]]
         self.assertEqual(len(lines), len(set(lines)))
         for person in trade.PEOPLE.values():
-            self.assertEqual((len(person["why"]), len(person["visits"])), (3, 4))
+            self.assertEqual((len(person["why"]), len(person["visits"])), (4, 4))
+
+    def test_returning_patrons_use_actual_sales_and_keep_signed_terms(self):
+        for name in trade.PATRONS:
+            g = new_game("0", "long")
+            reasons = []
+            for n in range(12):
+                why = trade.visit_reason(g, name, n)
+                reasons.append(why)
+                if n >= 4:
+                    self.assertIn(f"青玉（G{n}）", why)
+                    self.assertNotIn(why, trade.PEOPLE[name]["why"])
+                key = f"G{n + 1}"
+                g["stones"][key] = {"state": "open", "mineral": {"name": "青玉"}}
+                trade.record_sale(g, key, 49, name)
+            self.assertEqual(len(set(reasons)), len(reasons))
+            self.assertTrue(all(g["notes"].count(line) == 1 for line in trade.PEOPLE[name]["visits"]))
+            if name == "Arlo":
+                self.assertEqual(reasons.count("想凑一对书挡"), 1)
+                order = trade.offers(g)["W1A"]
+                self.assertEqual(order["name"], name)
+                self.assertEqual(order, trade.offers(g)["W1A"])
+                self.assertIn("G12", order["why"])
+                g["stones"]["G12"]["state"] = "kept"
+                self.assertIn("G11", trade.offers(g)["W1A"]["why"])
+                trade.act(g, "accept", "W1A", FACES, {})
+                signed = trade.offers(g)["W1A"].copy()
+                trade.record_sale(g, "G12", 100, name)
+                self.assertEqual(trade.offers(g)["W1A"], signed)
+
+    def test_redeemed_first_purchase_is_not_on_the_shelf(self):
+        g = new_game("0", "long")
+        g["stones"] = {"G1": {"state": "open"}, "G2": {"state": "open"}}
+        trade.record_sale(g, "G1", 49, "Arlo")
+        g["stones"]["G1"]["state"] = "kept"
+        self.assertNotIn("一块石头和一把椅子", trade.offers(g)["W1A"]["why"])
+        trade.record_sale(g, "G2", 90, "Arlo")
+        self.assertNotIn("最上层", g["notes"][-1])
 
     def test_regular_says_each_line_once(self):
         self.do("new --scenario shop --seed demo")

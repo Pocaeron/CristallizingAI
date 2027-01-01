@@ -29,7 +29,7 @@ SEAL = "CRISTALLIZING 封存存档 · 里面有没敲开的石头和没走到的
 def parser():
     p = argparse.ArgumentParser(description="奇珍事务所 · 先读 guide，再 new 开张。status 看柜台，journal 翻经营手记。")
     p.add_argument("command", choices=("new",) + READS + WRITES)
-    p.add_argument("target", nargs="?", help="journal 可加 full 查看明细，其他命令可填标本编号、电报编号或考察站代码（map）")
+    p.add_argument("target", nargs="?", help="journal 可加 full 查看明细，ledger 可加编号查赎回价，其他命令可填标本编号、电报编号或考察站代码（map）")
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
@@ -217,6 +217,11 @@ def read(g, cmd, key):
         return egypt.papyrus(g, FACES)
     if cmd == "atlas":
         return shanhai.read(g)
+    if cmd == "ledger" and key is not None:
+        s = g["stones"].get(key)
+        require(s and s["state"] == "sold" and not s.get("redeemed"), "只能查敲开后卖出、尚未赎回的标本。")
+        return {"id": key, "redeem_cost": shopkeeping.redeem_cost(g, key),
+                "quote": shopkeeping.redeem_quote(g, key)}
     if cmd == "ledger":
         return {"ledger": g["ledger"], "cash": g["cash"], **({"campaign": True} if "campaign" in g else {})}
     if cmd == "actions":
@@ -240,7 +245,7 @@ def run(args):
         require(key in (None, "full"), "请用 journal 看摘要，或 journal full 看明细。")
     elif cmd in ("dispatch", "minerals"):
         require(key is None or key in expeditions.STATIONS, "未知考察站。")
-    else:
+    elif cmd != "ledger":
         require(bool(key) == (cmd in trade.COMMANDS or cmd in ("unseal", "lead", "build", "auction", "workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem", "split", "send")),
                 "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None and args.name is None),
@@ -349,6 +354,8 @@ def render(data):
         return "\n".join(data["atlas"])
     if "card" in data:
         return data["card"]
+    if "redeem_cost" in data:
+        return f"{data['id']} · {data['quote']}"
     if "ledger" in data:
         return "\n".join([f"{stamp(d, data):>5} 日  {n:+6}  {r}" for d, n, r in data["ledger"]]
                          + [f"结余 {data['cash']} 点"])

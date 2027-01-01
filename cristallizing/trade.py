@@ -20,40 +20,40 @@ IRIS = {
            "石英细脉": "细脉拐了个弯就看不见了。这块我拿不准。"},
 }
 UNSURE = .25
-# 六位客人各有一条线。来意随光顾次数往下走，成交后的那句话每人每次只说一回。
+# 前四次成交各有一段故事。往后用旧收据续写来意，不再重复最后一个情节。
 PEOPLE = {
     "Leon": dict(
-        why=("替自家钟表铺的橱窗挑的", "说橱窗里那块被人问了三回价", "说这回是给自己的"),
+        why=("替自家钟表铺的橱窗挑的", "说橱窗里那块被人问了三回价", "说这回是给自己的", "想给教他修表的师傅挑一份谢礼"),
         visits=("他把石头举到耳边听了听，像在听一只停了的表。",
                 "Leon 说上回那块摆进橱窗以后，来修表的人多了，修完都要问一句石头卖不卖。",
                 "他这次没还价。临走把你柜台上慢了四分钟的座钟拨准了。",
                 "Leon 进门先看钟。还准。他点点头，才去看石头。")),
     "Nina": dict(
-        why=("给班上的自然课用", "说上一块被孩子们摸得发亮", "说有个学生想知道石头里面为什么是空的"),
+        why=("给班上的自然课用", "说上一块被孩子们摸得发亮", "说有个学生想知道石头里面为什么是空的", "要给孩子们的画展配一件实物"),
         visits=("她问能不能开张收据，抬头写「四年二班」。",
                 "Nina 带来一沓画。二十几张蜡笔画的都是上回那块石头，颜色没有两张一样。",
                 "她说总坐最后一排的那个孩子，这学期头一回举手，问的是晶洞。",
                 "Nina 把一张画留在柜台上。画的是这家店，招牌上的字写错了一个。")),
     "Theo": dict(
-        why=("说船舱里缺个压海图的", "说上回那块过了赤道都没裂", "替船上的厨子带一块"),
+        why=("说船舱里缺个压海图的", "说上回那块过了赤道都没裂", "替船上的厨子带一块", "想拿去和邻船的水手换枚硬币"),
         visits=("他掂了掂分量，说压海图正好。",
                 "Theo 晒黑了一圈。他说上回那块现在压着一张航线图，图上的旧港被咖啡杯盖住了。",
                 "他说夜里值班拿手电照它，能照出一小片不晃的海。",
                 "Theo 在柜台上留了一枚外国硬币，说不是钱，是压舱的。")),
     "Mira": dict(
-        why=("说候诊室的墙太白了", "说候诊的人现在不看手机，看石头", "说治疗椅正上方也得放一块"),
+        why=("说候诊室的墙太白了", "说候诊的人现在不看手机，看石头", "说治疗椅正上方也得放一块", "想给看完牙的小朋友挑件礼物"),
         visits=("她用两根手指捏着石头看，像在看一张片子。",
                 "Mira 说有位老先生每次都坐在石头对面。上礼拜他其实没约诊。",
                 "她说孩子们张着嘴的时候只能盯着天花板，总得有点东西可看。",
                 "Mira 留下一把新牙刷，说是给看店的。你不太确定她指的是谁。")),
     "Arlo": dict(
-        why=("要放进新搬的空书房", "说书房里现在有一块石头和一把椅子", "想凑一对书挡"),
+        why=("要放进新搬的空书房", "说书房里现在有一块石头和一把椅子", "想凑一对书挡", "说书架上只剩一掌宽的空位了"),
         visits=("他说新家什么都还没有，先买块石头镇一镇。",
                 "Arlo 说书架到了。上回那块放在最上层，够不着，每天抬头看一眼。",
                 "他这回带了卷尺，量了石头，又量了一本很厚的书。",
                 "Arlo 说书房满了。他问你这儿收不收书。")),
     "June": dict(
-        why=("说要摆在钢琴上", "说钢琴上那块该有个伴", "说是输了一个赌"),
+        why=("说要摆在钢琴上", "说钢琴上那块该有个伴", "说是输了一个赌", "说这回轮到老伴挑了"),
         visits=("她摘了手套才肯碰石头，指甲剪得很短。",
                 "June 说弹到低音的时候，钢琴上那块石头会跟着嗡一声。调音师找了一下午，没找出毛病。",
                 "她说那个赌是跟老伴打的，赌这家店开不过一季。她很高兴自己输了。",
@@ -112,6 +112,50 @@ def appraisal(g, market):
     return {k: opinion(g, k, s) for k, s in market.items() if screened(g, k)}
 
 
+# 熟客近况只用来叙事，不参与订单定价或验货。
+RETURNING = {
+    "Leon": ("想给橱窗里的怀表换个搭档", "要送给刚学会拆表的徒弟", "说今天有位客人拿修表钱托他捎一件"),
+    "Nina": ("准备让两个班交换标本看", "想让孩子们闭着眼摸一摸再画", "要给毕业班留一件纪念品"),
+    "Theo": ("要带去下一站的港口换故事", "说这趟有个第一次出海的孩子", "想给守灯塔的老朋友捎一件"),
+    "Mira": ("说候诊室又添了一扇窗", "替隔壁诊室的同事跑一趟", "要给等孩子看牙的家长留点看头"),
+    "Arlo": ("说街角的旧书店肯拿书换石头了", "想送给借走他最后一本诗集的人", "说把书捐给了图书馆，空出了一格"),
+    "June": ("在替学生挑第一场独奏会的贺礼", "说琴房新装了盏灯，想试试光", "要带给巡演时替她翻谱的人"),
+}
+
+
+def last_purchase(g, name):
+    """从后往前查仍在客人手里的货，兼容旧档和赎回再售。"""
+    for _, _, entry in reversed(g.get("ledger", [])):
+        if not entry.startswith("成交 "):
+            continue
+        key = entry.removeprefix("成交 ")
+        s = g["stones"].get(key)
+        if s and s.get("buyer") == name and s["state"] == "sold":
+            return key, s
+    return None
+
+
+def visit_reason(g, name, repeat):
+    story = PEOPLE[name]["why"]
+    if repeat == 1 and not last_purchase(g, name):
+        return "带着上回的收据，想重新挑一件"
+    if repeat < len(story):
+        return story[repeat]
+    # 每周独立排好每位熟客的近况。查看、读档不重抽，同周再成交后换一句。
+    reasons = RETURNING[name]
+    offset = repeat - len(story)
+    rng = draw(g, "patron-news", f"{name}/{(g['day'] - 1) // 7}")
+    cycle = rng.sample(reasons, len(reasons))
+    why = cycle[offset % len(cycle)]
+    purchase = last_purchase(g, name)
+    if not purchase:
+        return why
+    key, s = purchase
+    label = s.get("mineral", {}).get("name", "")
+    receipt = f"{label}（{key}）" if label else f" {key} "
+    return f"带着{receipt}的旧收据来，{why}"
+
+
 def offers(g):
     week = (g["day"] - 1) // 7 + 1
     rng = draw(g, "orders", week)
@@ -126,7 +170,7 @@ def offers(g):
         orders[code] = dict(name=name, style=shape, due=week * 7,
                             premium=premium + min(2, repeat) * 30, cap=cap,
                             risk=max(5, risk - repeat * 5), previous=repeat,
-                            why=PEOPLE[name]["why"][min(repeat, 2)])
+                            why=visit_reason(g, name, repeat))
     if "campaign" in g:
         want = g["campaign"].get("want")
         if want:
@@ -182,13 +226,16 @@ def record_sale(g, k, price, name):
     s = g["stones"][k]
     expeditions.record_action(g, k, "sell")
     s.pop("ask", None)
+    returned = g.get("patrons", {}).get(name) == 1 and not last_purchase(g, name)
     s.update(state="sold", sold_for=price, buyer=name)
     post(g, price, "成交 " + k)
     buyers = g.setdefault("patrons", {})
     buyers[name] = buyers.get(name, 0) + 1
     note(g, f"{name} 带走了 {k}，付了 {price} 点。")
     visits = PEOPLE[name]["visits"]
-    if buyers[name] <= len(visits):
+    if returned:
+        note(g, f"{name} 笑着说：「这一件，你可得让我多留几天。」")
+    elif buyers[name] <= len(visits):
         note(g, visits[buyers[name] - 1])
     if s.get("words"):
         note(g, GONE)

@@ -49,7 +49,7 @@ python3 -m cristallizing status
 
 **[经营手记](docs/how-to-play.md#经营手记)** · 随时输入 `python3 -m cristallizing journal`，看手头的钱、下一笔租金、最近的收据和私人抽屉。加上 `full` 翻每笔账。来电中、打烊后也能看。
 
-**[寄语、赎回和春天](docs/how-to-play.md#寄语赎回和春天)** · 给舍不得卖的那块写一句话，用 `inscribe`。卖了又后悔，用 `redeem` 双倍赎回。攒够了钱，可以签下春租开到第二季，也可以把铺面买下来。
+**[寄语、赎回和春天](docs/how-to-play.md#寄语赎回和春天)** · 给舍不得卖的那块写一句话，用 `inscribe`。卖了又后悔，先用 `ledger 编号` 查价，再用 `redeem` 赎回（成交价的两倍，最低 200 点）。攒够了钱，可以签下春租开到第二季，也可以把铺面买下来。
 
 **[柜台与工坊](docs/how-to-play.md#柜台与工坊)** · 用 `python3 -m cristallizing board` 看本周委托。客人可能临时反悔，做成权杖的石头可没法磨回去。也可以自己挂价、展出非卖品，或让 Iris 和 Vivian 驻店。输入 `python3 -m cristallizing batch --days 7` 批量整理旧标本。
 
