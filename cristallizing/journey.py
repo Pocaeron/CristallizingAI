@@ -5,7 +5,7 @@
 没有钱，没有分数，也没有更好的选项。
 """
 
-from .cantos import (DAILY, DAYS, ENDINGS, HELD, INSIDES, ITEMS, NUMERALS, OPENING, POCKET, POCKET_EMPTY, ROOM,
+from .cantos import (AFTER, AFTER_GIST, AFTER_KNOCK, AFTER_TITLE, DAILY, DAYS, ENDINGS, HELD, INSIDES, ITEMS, NUMERALS, OPENING, POCKET, POCKET_EMPTY, ROOM,
                      TOMORROW, WAIT)
 from .field import draw, require, today
 
@@ -134,10 +134,19 @@ def knock(g, text):
     if opens:
         g.pop("waiting")
         g.pop("stopped", None)
+    if g["phase"] == "end" and "after" not in g:
+        g["after"] = text
+        g["opened"] = True
 
 
 def after_knock(g, waited):
     """回信到了就直接翻到今天这一页，省一次 status。"""
+    if g.pop("opened", False):
+        g.pop("unread", None)
+        data = view(g)
+        data.update(day=len(DAYS) + 1, title=AFTER_TITLE, notes=[AFTER_KNOCK.format(text=g["after"]), *AFTER])
+        data.pop("door", None)
+        return data
     if waited and g.get("waiting"):
         return {"card": TOMORROW}
     if not waited:
@@ -271,7 +280,13 @@ def travelogue(g):
         lines.append(ENDINGS["open"].format(day=NUMERALS[state[0] - 1], inside=inside(g)[1]))
     if g["door"]:
         lines.append("门外的人一路上说过 · " + "".join(f"「{text}」" for _, text in g["door"]))
+    if "after" in g:
+        lines += [f"{nth_after()} · {AFTER_TITLE}", "  " + AFTER_GIST, *("  " + line for line in AFTER[2:])]
     return lines
+
+
+def nth_after():
+    return "第十一日"
 
 
 def read(g, cmd, key):
@@ -281,7 +296,8 @@ def read(g, cmd, key):
         return {"map": ["十日的路 · 走过的才有名字。"]
                 + [f"{nth(i + 1)} · {d['title']}" + ("" if d["place"] == d["title"] else f" · {d['place']}")
                    if i < seen(g) else f"{nth(i + 1)} · ……"
-                   for i, d in enumerate(DAYS)]}
+                   for i, d in enumerate(DAYS)]
+                + ([f"{nth_after()} · " + (AFTER_TITLE if "after" in g else "……")] if g["phase"] == "end" else [])}
     if cmd == "card":
         here = offered(g)
         require(key in g["satchel"] or key == here, "行囊里和眼前都没有这一件。")
@@ -333,4 +349,6 @@ def validate(g):
     if "waiting" in g:
         require(g.get("stops") is True and g["phase"] == "road" and g["day"] > 1, "回信日期有误。")
     require("stopped" not in g or ("waiting" in g and g.get("clock") is True), "停留日期有误。")
+    require("opened" not in g and ("after" not in g or (g["phase"] == "end" and isinstance(g["after"], str))),
+            "第十一日的记录有误。")
     return g
