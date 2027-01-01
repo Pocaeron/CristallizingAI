@@ -1,5 +1,6 @@
 """柜台、委托、工坊和雇员。顾客与加工使用独立随机流，读菜单不消耗机会。"""
 
+from . import expeditions, minerals
 from .field import draw, last_day, local, post, require, stamp
 
 STYLES = {"natural": "天然裂面", "polish": "磨边", "ball": "球体", "wand": "权杖"}
@@ -58,16 +59,18 @@ PEOPLE = {
                 "她说那个赌是跟老伴打的，赌这家店开不过一季。她很高兴自己输了。",
                 "June 在门口站了一会儿，哼完两小节才推门进来。")),
 }
-COMMANDS = ("accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire", "scout")
+COMMANDS = ("assay", "accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire", "scout")
 
 
 def note(g, text):
     g["notes"].append(text)
-    g.setdefault("shop_events", []).append(f"{stamp(g['day'])} 日 · {text}")
+    g.setdefault("shop_events", []).append(f"{stamp(g['day'], g)} 日 · {text}")
 
 
 def value(s, faces):
-    whole = s["finish"]["value"] if "finish" in s else faces[s["grade"]][2]
+    if "souvenir" in s:
+        return s["appraisal"]
+    whole = s["finish"]["value"] if "finish" in s else minerals.price(s, faces[s["grade"]][2])
     # 拆开的一半只值整对的三分之一。合在一起才是那个价。
     return whole // 3 if "half" in s else whole
 
@@ -97,6 +100,14 @@ def screened(g, k):
     return active(g, "Iris") or k in g.get("scouted", [])
 
 
+def avoid(g, k):
+    if "campaign" not in g:
+        return False
+    if k in g["campaign"].get("assays", {}):
+        return minerals.fake(g, k)
+    return minerals.suspect(g, k)
+
+
 def appraisal(g, market):
     return {k: opinion(g, k, s) for k, s in market.items() if screened(g, k)}
 
@@ -116,6 +127,12 @@ def offers(g):
                             premium=premium + min(2, repeat) * 30, cap=cap,
                             risk=max(5, risk - repeat * 5), previous=repeat,
                             why=PEOPLE[name]["why"][min(repeat, 2)])
+    if "campaign" in g:
+        want = g["campaign"].get("want")
+        if want:
+            patron = draw(g, "collector", week).choice([n for n in PATRONS if n not in names])
+            orders[f"W{week}C"] = dict(name=patron, style="natural", due=week*7, cap=2600,
+                                      premium=0, risk=15, want=want)
     # 接下委托后，即使当晚同一个人又买了别的，原报价仍按签约时算。
     contract = current(g)
     if contract:
@@ -127,18 +144,43 @@ def current(g):
     return g.get("orders", {}).get(str((g["day"] - 1) // 7 + 1))
 
 
+def rotate_want(g):
+    """上周以前见过的样本才会引来点名客。锁定后，卖掉或换样都不会重抽。"""
+    c = g["campaign"]
+    last = c.pop("want", None)
+    if draw(g, "collector-visit", g["day"]).randrange(100) >= 40:
+        return
+    choices = {}
+    for _, p in minerals.revealed(g):
+        if last and p["name"] == last["name"]:
+            continue
+        detail = p["feature"] or p["form"]
+        choices[p["name"]] = dict(name=p["name"], color=p["color"], detail=detail)
+    if choices:
+        c["want"] = draw(g, "wish", g["day"]).choice(list(choices.values()))
+
+
 def fits(s, order):
-    return (s["state"] == "open" and not s.get("ask") and "price" in s
+    if "want" in order:
+        return ("fake" not in s and s["state"] == "open" and not s.get("ask")
+                and not s.get("finish") and not s.get("half")
+                and s.get("mineral", {}).get("name") == order["want"]["name"])
+    return ("fake" not in s and s["state"] == "open" and not s.get("ask") and "price" in s
             and not s.get("finish", {}).get("broken")
             and style(s) == order["style"] and (style(s) != "natural" or s["grade"] > 0))
 
 
 def payout(s, order, faces):
+    if "want" in order:
+        p, want = s["mineral"], order["want"]
+        bonus = int(p["color"] == want["color"]) + int(want["detail"] in (p["form"], p["feature"]))
+        return min(order["cap"], value(s, faces) * (1 + bonus) + 120)
     return min(order["cap"], value(s, faces) + order["premium"])
 
 
 def record_sale(g, k, price, name):
     s = g["stones"][k]
+    expeditions.record_action(g, k, "sell")
     s.pop("ask", None)
     s.update(state="sold", sold_for=price, buyer=name)
     post(g, price, "成交 " + k)
@@ -179,13 +221,16 @@ def prospects(g, k, method):
     # 针对这块料的不同走刀方向各自评估。料况只提示风险，不透露成品。
     fit = draw(g, "grain", f"{k}/{method}").randrange(3)
     risk = (28, 16, 7)[fit] + {"polish": -4, "wand": 0, "ball": 5}[method]
-    return dict(fee=FEES[method], grain=("暗裂多", "纹理交错", "纹路顺")[fit],
+    bench = "bench" in g.get("campaign", {}).get("buildings", [])
+    if bench:
+        risk = max(0, risk - 5)
+    return dict(fee=FEES[method] // (2 if bench else 1), grain=("暗裂多", "纹理交错", "纹路顺")[fit],
                 risk=risk, low=65 + 10 * fit, high=145 + 15 * fit)
 
 
 def workshop(g, k, faces):
     s = g["stones"].get(k)
-    require(g["scenario"] == "shop" and s and "price" in s and s["state"] == "open"
+    require(g["scenario"] == "shop" and s and "price" in s and "fake" not in s and s["state"] == "open"
             and "finish" not in s and not s.get("ask") and "half" not in s,
             "只可试算未挂牌、未加工、没拆开的普通柜台标本。")
     return dict(stone=k, base=value(s, faces), cuts={m: prospects(g, k, m) for m in FEES})
@@ -209,7 +254,16 @@ def cut(g, k, method, faces):
 def act(g, cmd, k, faces, market, *, method=None, price=None, season=False):
     require(g["phase"] == "shop" or (cmd == "hide" and g["phase"] == "closing"),
             "这些操作只在营业期间开放。")
-    if cmd == "accept":
+    if cmd == "assay":
+        require("campaign" in g and k in market, "请选长线集市尚未买入的原石。")
+        c = g["campaign"]
+        require(k not in c.get("assays", {}), "这件有报告了。")
+        require(g["cash"] >= minerals.ASSAY_FEE, "验货费不足。")
+        post(g, -minerals.ASSAY_FEE, "验货 " + k)
+        result = minerals.assay_result(g, k)
+        c.setdefault("assays", {})[k] = result
+        note(g, f"{k} · 商会验货 · {result}。")
+    elif cmd == "accept":
         require(not current(g) and k in offers(g), "本周只能接一单。请看 board。")
         order = offers(g)[k]
         g.setdefault("orders", {})[str(order["due"] // 7)] = dict(id=k, state="接单", terms=order)
@@ -231,9 +285,14 @@ def act(g, cmd, k, faces, market, *, method=None, price=None, season=False):
         post(g, -40, "Iris 看货 " + k)
         g.setdefault("scouted", []).append(k)
         note(g, f"Iris 敲了敲 {k}。" + iris_says(market[k]["skin"], opinion(g, k, market[k])))
+        if "campaign" in g and minerals.suspect(g, k):
+            note(g, minerals.WARNING)
     else:
         s = g["stones"].get(k)
         require(s, "店里没有这件标本。")
+        require(s["state"] in ("raw", "sealed_sale") or "fake" not in s
+                or cmd not in ("deliver", "cut", "show", "list"),
+                "问题货只能按实情现卖、留样或寄送。")
         if cmd == "deliver":
             deliver(g, k, s, faces)
         elif cmd == "cut":
@@ -268,6 +327,8 @@ def evening(g, faces):
             continue
         # 额外来客不会重抽第一位客人的预算。每晚只有一件寄售品。
         visitors = 1 + bool(g.get("display")) + active(g, "Vivian")
+        if "branch" in g.get("campaign", {}).get("buildings", []):
+            visitors += 1
         rng = draw(g, "visitors", day)
         best, visitor = 0, "客人"
         for _ in range(visitors):
@@ -312,7 +373,7 @@ def summary(g):
         lines.append("驻店 · " + " / ".join(staff))
     if g.get("orders"):
         lines.append("委托 · " + " / ".join(f"{o['id']} {o['terms']['name']} {o['state']}"
-                                              for o in g["orders"].values()))
+                                              for o in list(g["orders"].values())[-8:]))
     if g.get("patrons"):
         lines.append("来客成交 · " + " / ".join(f"{n} ×{v}" for n, v in g["patrons"].items()))
     return lines
@@ -321,6 +382,12 @@ def summary(g):
 def board(g, faces, market):
     require(g["scenario"] == "shop", "柜台委托仅在营业季开放。")
     panel = dict(board=summary(g), offers={}, commands=[], trading=g["phase"] == "shop" and not g["pending"])
+    if "campaign" in g:
+        panel["campaign"] = True
+    if g.get("waiting"):
+        panel.update(trading=False)
+        panel["board"].append("周账已结，等门外的回信。")
+        return panel
     if not panel["trading"]:
         if g["phase"] == "closing" and g.get("display"):
             panel["commands"].append("hide " + g["display"])
@@ -342,12 +409,19 @@ def board(g, faces, market):
             cmds.append("hire " + name)
             if local(g["day"]) <= 7 and g["cash"] >= fee * 3:
                 cmds.append("hire " + name + " --season")
+    if "campaign" in g:
+        panel["board"].append("旧港有问题货。scout 初筛可能看错。assay 付 65 点验真，不评品相。开石时自动复检。")
+        if g["cash"] >= minerals.ASSAY_FEE:
+            cmds += ["assay " + k for k in market if k not in g["campaign"].get("assays", {})]
     if g["cash"] >= 40:
         cmds += ["scout " + k for k in market if not screened(g, k)]
     if active(g, "Iris") and not (live and live["state"] == "接单" and g["day"] % 7 == 0):
-        panel["board"].append("可用 batch --days 7 --budget 180 授权 Iris 买一块看好的空响料。")
+        kind = "料" if "campaign" in g else "空响料"
+        panel["board"].append(f"可用 batch --days 7 --budget 180 授权 Iris 买一块看好的{kind}。")
     listed = any(s.get("ask") for s in g["stones"].values())
     for k, s in g["stones"].items():
+        if "fake" in s:
+            continue
         if s["state"] == "kept":
             if g.get("display") == k:
                 cmds.append("hide " + k)
@@ -375,9 +449,15 @@ def render(panel):
     if panel["offers"]:
         lines.append("每周限接一单。逾期赔 80，买家反悔则石头退回，双方免赔。只收普通标本。")
     for code, o in panel["offers"].items():
-        shape = STYLES[o["style"]] + ("（灰石除外）" if o["style"] == "natural" else "（须完好）")
+        except_low = "（最低货档除外）" if panel.get("campaign") else "（灰石除外）"
+        shape = STYLES[o["style"]] + (except_low if o["style"] == "natural" else "（须完好）")
         why = "，" + o["why"] if o.get("why") else ""
-        lines.append(f"{code} · {o['name']} 要{shape}{why} · 基价加 {o['premium']}，最高 {o['cap']} · "
+        demand = f"要{shape}{why} · 基价加 {o['premium']}"
+        if "want" in o:
+            w = o["want"]
+            demand = (f"点名要整件未加工的{w['name']} · 偏爱{w['color']}、{w['detail']}。"
+                      "每中一项多付一份基价，另加 120")
+        lines.append(f"{code} · {o['name']} {demand}，最高 {o['cap']} · "
                      f"{local(o['due'])} 日结束前交付 · 反悔率 {o['risk']}%")
         lines += [f"  {k} 可交付 {v} 点" for k, v in o["matches"].items()]
     if panel["trading"]:

@@ -27,7 +27,7 @@ class KeepsTest(TestCase):
         return str(caught.exception)
 
     def opened(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("buy G1")
         self.do("open G1")
 
@@ -78,7 +78,7 @@ class KeepsTest(TestCase):
         self.assertIn("赎回过一次", self.reject("redeem G1"))
 
     def test_redeem_from_a_named_buyer_and_not_sealed_sales(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         name = self.do("board")["offers"]["W1A"]["name"]
         self.do("accept W1A")
         self.do("buy G1")
@@ -94,7 +94,7 @@ class KeepsTest(TestCase):
         self.reject("redeem ZZ")
 
     def test_spring_rent_then_deed(self):
-        self.do("new --seed 8")
+        self.do("new --scenario shop --seed 8")
         self.assertIn("renew", self.do("status")["actions"])
         self.assertNotIn("deed", self.do("status")["actions"])
         self.assertIn("店里不够", self.reject("deed"))
@@ -111,7 +111,7 @@ class KeepsTest(TestCase):
 
     def test_deed_changes_the_ending(self):
         import json
-        self.do("new --seed 8 --name 余温 --plain")
+        self.do("new --scenario shop --seed 8 --name 余温 --plain")
         g = json.loads(self.save.read_text(encoding="utf-8"))
         g["cash"] += DEED
         g["ledger"].append([1, DEED, "测试拨款"])
@@ -128,7 +128,7 @@ class KeepsTest(TestCase):
         self.assertIn("自家的", render(self.do("papyrus")))
 
     def test_last_night_asks_about_spring_only_when_affordable(self):
-        self.do("new --seed 8")
+        self.do("new --scenario shop --seed 8")
         self.do("dispatch north")
         for _ in range(4):
             last = self.do("batch --days 7")

@@ -44,7 +44,7 @@ class ReviewTest(TestCase):
         for site in ("shanhai", "andes", "egypt", "north", None):
             with self.subTest(site=site):
                 self.save.unlink(missing_ok=True)
-                self.do("new --seed trip --plain")
+                self.do("new --scenario shop --seed trip --plain")
                 self.do("advance --days 24")
 
                 def old_contract(g):
@@ -75,7 +75,7 @@ class ReviewTest(TestCase):
         for upgrade_day in (2, 5):
             with self.subTest(upgrade_day=upgrade_day):
                 self.save.unlink(missing_ok=True)
-                self.do("new --seed mid --plain")
+                self.do("new --scenario shop --seed mid --plain")
                 self.do("dispatch shanhai")
                 if upgrade_day > 2:
                     self.do(f"advance --days {upgrade_day - 2}")
@@ -96,7 +96,7 @@ class ReviewTest(TestCase):
                 self.assertNotIn("return_day", after)
 
     def test_a_trip_that_already_missed_its_day_still_lands(self):
-        self.do("new --seed mid --plain")
+        self.do("new --scenario shop --seed mid --plain")
         self.do("dispatch north")
         self.do("advance --days 2")
 
@@ -108,7 +108,7 @@ class ReviewTest(TestCase):
         self.assertEqual(len(home["stock"]), 1)
 
     def test_new_trips_write_their_return_day_down(self):
-        self.do("new --seed trip --plain")
+        self.do("new --scenario shop --seed trip --plain")
         gone = self.do("dispatch shanhai")
         trip = json.loads(self.save.read_text(encoding="utf-8"))["trip"]
         self.assertEqual((trip["launch"], trip["back"], gone["return_day"]), (1, 11, 11))
@@ -116,7 +116,7 @@ class ReviewTest(TestCase):
     # 2 ---- 加工过的礼物寄得出去
 
     def test_a_finished_piece_can_be_sent(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         for cmd in ("buy G1", "open G1", "cut G1 --style wand", "keep G1"):
             self.do(cmd)
         self.do("inscribe G1 --text", "磨了一天，给你的。")
@@ -136,7 +136,7 @@ class ReviewTest(TestCase):
 
     def reserve(self, lease, cash):
         self.save.unlink(missing_ok=True)
-        self.do("new --seed 3 --plain")
+        self.do("new --scenario shop --seed 3 --plain")
         if lease == "deed":
             def rich(g):
                 g["cash"] += DEED
@@ -174,7 +174,7 @@ class ReviewTest(TestCase):
     # 4 ---- 留言也认请求号和版本号
 
     def test_knock_retries_once_and_checks_revision(self):
-        start = self.do("new --seed k")
+        start = self.do("new --scenario shop --seed k")
         self.assertIn("存档已更新", self.reject("knock --text", "hi", "--request-id", "one", "--revision", "42"))
         first = self.do("knock --text", "hi", "--request-id", "one", "--revision", "0")
         saved = self.save.read_bytes()
@@ -189,7 +189,7 @@ class ReviewTest(TestCase):
     # 5 ---- 读过的字条不占门缝
 
     def test_read_notes_make_room(self):
-        self.do("new --seed k")
+        self.do("new --scenario shop --seed k")
         for n in range(40):
             self.do("knock --text", f"第 {n} 张")
         self.assertIn("塞满了", self.reject("knock --text", "第 41 张"))
@@ -202,7 +202,7 @@ class ReviewTest(TestCase):
     # 6 ---- 旧版收据重放
 
     def test_old_receipt_replays_without_charging_again(self):
-        self.do("new --seed replay --plain")
+        self.do("new --scenario shop --seed replay --plain")
         fresh = self.do("work --request-id once")
 
         def age(g):

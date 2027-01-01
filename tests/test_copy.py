@@ -18,7 +18,7 @@ class CopyTest(TestCase):
         return run(self.cli.parse_args(["--save", str(self.save), *cmd.split()]))
 
     def test_shop_name_shows_on_every_page(self):
-        self.do("new --seed demo --name 余温矿石铺")
+        self.do("new --scenario shop --seed demo --name 余温矿石铺")
         self.do("buy G1")
         self.do("open G1")
         for page in ("status", "journal", "papyrus", "card G1"):
@@ -32,12 +32,12 @@ class CopyTest(TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 run(self.cli.parse_args(["--save", str(self.save), "new", "--name", bad]))
         self.assertFalse(self.save.exists())
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.assertIn("奇珍事务所", render(self.do("status")))
         self.assertIn("奇珍事务所", render(self.do("papyrus")))
 
     def test_opened_stone_reads_the_same_on_its_card(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("buy G1")
         opened = render(self.do("open G1"))
         detail = self.do("card G1")["card"].splitlines()[-1]
@@ -55,7 +55,7 @@ class CopyTest(TestCase):
         self.assertEqual(glimpse(game, "M1", relic), FACES[ORDINARY_COUNT][:2])
 
     def test_card_errors_say_why(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("buy G1")
         for key, word in (("G1", "open"), ("ZZ", "没有这件")):
             with self.subTest(key=key), self.assertRaises(ValueError) as caught:
@@ -67,7 +67,7 @@ class CopyTest(TestCase):
         self.assertIn("原封卖出", str(caught.exception))
 
     def test_status_rows_use_chinese_states(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("buy G1")
         self.assertIn("原石", render(self.do("status")))
         self.do("open G1")
@@ -83,7 +83,7 @@ class CopyTest(TestCase):
         self.assertEqual(trade.iris_says("海雾未干 · 手写提货单", True), trade.IRIS[True]["锯齿边"])
 
     def test_orders_carry_the_patrons_own_reason(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         board = self.do("board")
         for code, o in board["offers"].items():
             with self.subTest(code=code):
@@ -101,7 +101,7 @@ class CopyTest(TestCase):
             self.assertEqual((len(person["why"]), len(person["visits"])), (3, 4))
 
     def test_regular_says_each_line_once(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         name = self.do("board")["offers"]["W1A"]["name"]
         self.do("accept W1A")
         self.do("buy G1")
@@ -114,7 +114,7 @@ class CopyTest(TestCase):
         self.assertEqual(len(game["notes"]), 1)
 
     def test_closing_scene_depends_on_what_was_kept(self):
-        self.do("new --seed 7")
+        self.do("new --scenario shop --seed 7")
         self.do("buy G1")
         self.do("open G1")
         self.do("keep G1")
@@ -128,7 +128,7 @@ class CopyTest(TestCase):
         self.assertIn("春天的租约还没签", text)
         self.assertIn("papyrus", text)
         self.save.unlink()
-        self.do("new --seed 8")
+        self.do("new --scenario shop --seed 8")
         for _ in range(4):
             last = self.do("batch --days 7")
         self.assertEqual((last["phase"], last["cash"]), ("closing", 5400))

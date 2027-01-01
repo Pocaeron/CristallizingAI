@@ -29,7 +29,7 @@ class CounterTest(TestCase):
             self.assertEqual(before, self.save.read_bytes())
 
     def opened(self, seed="demo"):
-        self.do("new --seed " + seed)
+        self.do("new --scenario shop --seed " + seed)
         self.do("buy G1")
         self.reject("workshop G1", "cut G1 --style wand", "list G1 --price 450")
         return self.do("open G1")
@@ -115,7 +115,7 @@ class CounterTest(TestCase):
         self.do("release G1 --unlock")
 
     def test_staff_and_budget(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.reject("batch --budget 180", "hire Finn", "work --season", "work --price 180")
         self.assertEqual(self.do("hire Iris --season")["cash"], 2730)
         self.reject("hire Iris", "scout G1", "batch --budget -1")
@@ -135,7 +135,7 @@ class CounterTest(TestCase):
         self.assertEqual(len(self.do("status")["scouts"]), 3)
 
     def test_single_appraisal_and_expiry(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.assertEqual(self.do("scout G1")["cash"], 2960)
         self.reject("scout G1")
         self.do("buy G1")
@@ -170,7 +170,7 @@ class CounterTest(TestCase):
                 act(g, "resolve", "tide", choice="B")
                 act(g, "advance")
             self.assertEqual(view(g)["heading"], heading(key))
-        self.do("new --seed station")
+        self.do("new --scenario shop --seed station")
         self.do("dispatch north")
         self.assertIn(heading("N1"), render(self.do("batch --days 7")))
         self.do("resolve snow --choice B")

@@ -66,8 +66,8 @@ class GameTest(TestCase):
         self.assertEqual(validate(unpack(backup.read_text(encoding="utf-8")))["cash"], 1100)
 
     def test_behind_the_counter(self):
-        self.play("new --seed abc")
-        self.reject("new")
+        self.play("new --scenario shop --seed abc")
+        self.reject("new --scenario shop")
         self.play("buy G1")
         self.reject("buy G1")
         self.reject("card G1")
@@ -84,7 +84,7 @@ class GameTest(TestCase):
         self.assertEqual(card, self.play("card G1"))
 
     def test_no_spoilers(self):
-        self.play("new --seed hidden-test-seed")
+        self.play("new --scenario shop --seed hidden-test-seed")
         result = self.play("buy G2")
         for token in ("grade", "hidden-test-seed", "detail"):
             self.assertNotIn(token, json.dumps(result))
@@ -93,7 +93,7 @@ class GameTest(TestCase):
         self.reject("open G2")
 
     def test_trip_stops_and_returns(self):
-        self.play("new")
+        self.play("new --scenario shop")
         self.play("dispatch")
         self.reject("dispatch")
         result = self.play("advance --days 21")
@@ -125,7 +125,7 @@ class GameTest(TestCase):
         self.assertFalse(view(a)["actions"])
 
     def test_recovery(self):
-        self.play("new --seed blue")
+        self.play("new --scenario shop --seed blue")
         self.play("dispatch")
         self.play("advance")
         self.play("resolve tide --choice B")
@@ -141,13 +141,13 @@ class GameTest(TestCase):
         self.assertGreaterEqual(self.play("work")["cash"], 0)
 
     def test_lock(self):
-        self.play("new")
+        self.play("new --scenario shop")
         with writer(self.save):
             self.reject("work")
             self.assertEqual(self.play("status")["day"], 1)
 
     def test_last_day_sale(self):
-        self.play("new")
+        self.play("new --scenario shop")
         self.play("buy G1")
         self.play("advance --days 26")
         self.assertEqual(self.play("open G1")["phase"], "closing")

@@ -67,7 +67,7 @@ class NileTest(TestCase):
         self.assertEqual(len(seen), 4)  # One of the two balanced rewards was chosen.
 
     def test_retry_receipt_and_sale(self):
-        self.do("new --seed nile --plain")
+        self.do("new --scenario shop --seed nile --plain")
         start = self.sail()
         self.reject("resolve barque --choice B --unlock")
         self.tell("barque", "B")
@@ -104,7 +104,7 @@ class NileTest(TestCase):
         self.assertEqual(before, self.save.read_bytes())
 
     def test_day_28_second_miss_still_gets_relic(self):
-        self.do("new --seed late")
+        self.do("new --scenario shop --seed late")
         self.do("advance --days 21")
         self.assertEqual(self.sail()["day"], 28)
         self.tell("barque", "B")
@@ -121,7 +121,7 @@ class NileTest(TestCase):
         self.assertEqual(sum(r[2] == "周租" for r in self.do("ledger")["ledger"]), 4)
 
     def test_decline_preserves_ordinary_return(self):
-        self.do("new")
+        self.do("new --scenario shop")
         start = self.sail()
         end = self.tell("barque", "A")
         self.assertEqual(end["stock"], start["stock"])
@@ -145,7 +145,7 @@ class NileTest(TestCase):
         outcomes = []
         for order in (("north", "egypt"), ("egypt", "north")):
             self.save.unlink(missing_ok=True)
-            self.do("new --seed daily")
+            self.do("new --scenario shop --seed daily")
             for site in order:
                 trip(site)
             outcomes.append([self.do(f"card {key}") for key in ("N1", "E1")])
@@ -161,7 +161,7 @@ class NileTest(TestCase):
             (None, ["wake B", "eye A", "reef B", "loom C"], "M1", "伊塔卡"),
         ):
             self.save.unlink(missing_ok=True)
-            self.do("new --seed solo")
+            self.do("new --scenario shop --seed solo")
             if site is None:
                 for step in ("buy G1", "open G1", "keep G1", "dispatch", "advance", "resolve tide --choice B"):
                     self.do(step)

@@ -32,7 +32,7 @@ def give(g, offset, site, index, note):
     require(key not in g["stones"], "该站已交付标本。")
     g["stones"][key] = dict(source=origin, grade=offset + index, state="kept",
                             checked=False, skin=skin, inscription=note)
-    entry = f"{stamp(g['day'])} · {SITES[site]} · {RELICS[index][0]} · {key}"
+    entry = f"{stamp(g['day'], g)} · {SITES[site]} · {RELICS[index][0]} · {key}"
     g["journal"].append(entry)
     g["notes"] += [note, entry + " 已锁进私人抽屉。"]
     pause(g, "story")
@@ -171,7 +171,7 @@ def valley(g, stage, c, offset):
         del g["buried"]
     else:
         b["due"] = min(last_day(g["day"]), g["day"] + 3)
-        lines.append(f"一粒黑色种子躺在柜台上。{stamp(b['due'])} 日醒来。")
+        lines.append(f"一粒黑色种子躺在柜台上。{stamp(b['due'], g)} 日醒来。")
         sprout(g, offset)
 
 

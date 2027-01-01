@@ -1,3 +1,5 @@
+> 本页记录经典两季体验和独立短篇。新开两季店用 `new --scenario shop`。默认新店请先读[长线入门](long-shop.md)。下文含剧情提示。
+
 # 店主手册 · 第一季
 
 用 Python 3.11+ 在仓库根目录运行。所有动作只改变本地存档。没有后台计时，也不需要模型 API。下文每条子命令前都要加上 `python3 -m cristallizing`。
@@ -5,7 +7,7 @@
 ## 第一块石头
 
 ```sh
-python3 -m cristallizing new --save first.save.json
+python3 -m cristallizing new --scenario shop --save first.save.json
 python3 -m cristallizing buy G1 --save first.save.json
 python3 -m cristallizing inspect G1 --save first.save.json
 python3 -m cristallizing open G1 --save first.save.json
@@ -53,7 +55,7 @@ python3 -m cristallizing journal --json --save first.save.json
 ```sh
 for seed in demo 1; do
   file="wand-$seed.save.json"
-  python3 -m cristallizing new --seed "$seed" --save "$file" || break
+  python3 -m cristallizing new --scenario shop --seed "$seed" --save "$file" || break
   python3 -m cristallizing board --save "$file"
   python3 -m cristallizing accept W1B --save "$file"
   python3 -m cristallizing buy G1 --save "$file"
@@ -104,7 +106,9 @@ done
 
 ## 路程、第二季和门外的人
 
-### 店在伦敦雾巷，远门按路程算
+<details>
+<summary>两季版行程与费用（展开会显示地点）</summary>
+
 
 | 去处 | 来回 | 船票 |
 | --- | ---: | ---: |
@@ -115,6 +119,8 @@ done
 | 中国 · 南山古道 | 10 天 | 1,800 |
 
 Finn 和 Hazel 一次只出一趟门，回程必须赶在本季打烊之前。四处远地加起来要 29 天，一季 28 天走不完。想都去，得把店开到春天。`status` 里会列出还没去过的地方和各自的天数、船票。
+
+</details>
 
 ### 开春
 
@@ -157,6 +163,16 @@ Finn 和 Hazel 一次只出一趟门，回程必须赶在本季打烊之前。�
 | `split G1`、`send G1` | 免费，不耗天数 | 拆开一对「双月」，或把一件私藏寄给门外的人 |
 | `knock --text "…"` | 免费 | 门外的人往门缝里塞一张字条 |
 | `guide` | 免费 | 读不含剧情的店主随身手册 |
+| `dispatch` 或 `dispatch 站点代码` | 按行程支付 | 看本局可选动作，收到来电再按提示回信 |
+| `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
+
+短约占用相机。队伍在外期间照常经营，日历共用。新货进店后不会自动开石或出售。营业季和下面的短篇各有独立剧情，互不继承。
+
+<details>
+<summary>两季版远行命令和剧情攻略（含剧透）</summary>
+
+| 子命令示例 | 费用与时间 | 发生什么 |
+| --- | --- | --- |
 | `dispatch` | 1,100 点，来回 3 天 | 去家门口的雾湾岛，可以去多次 |
 | `dispatch north` | 1,100 点，来回 4 天 | 北境白鸦峡湾，全局一次 |
 | `dispatch egypt` | 1,300 点，来回 6 天 | 埃及尼罗河西岸，全局一次 |
@@ -165,9 +181,6 @@ Finn 和 Hazel 一次只出一趟门，回程必须赶在本季打烊之前。�
 | `papyrus` | 免费 | 营业季开始后即可翻阅纸莎草旅记，季末和标本卖出后也可读 |
 | `atlas` | 免费 | 展卷后，查看已走过的南山手卷。季末仍可翻阅 |
 | `resolve tide --choice A` | 原定费用已付 | 按电报选项回信。选 B 需再付 650 点 |
-| `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
-
-短约占用相机。队伍在外期间照常经营，日历共用。新货进店后不会自动开石或出售。营业季和下面的短篇各有独立剧情，互不继承。
 
 ### 想从哪里开始？
 
@@ -192,7 +205,7 @@ Finn 和 Hazel 一次只出一趟门，回程必须赶在本季打烊之前。�
 从已有的营业季派队，或用下列命令单独开一个新档。后续回电请沿用同一存档路径。
 
 ```sh
-python3 -m cristallizing new --save south.save.json
+python3 -m cristallizing new --scenario shop --save south.save.json
 python3 -m cristallizing dispatch shanhai --save south.save.json
 python3 -m cristallizing advance --days 28 --save south.save.json
 ```
@@ -216,7 +229,7 @@ python3 -m cristallizing advance --days 28 --save south.save.json
 可以在现有营业季从 `dispatch egypt` 开始，也可以用下面三条命令单开一局。命令里的存档名要一直保留。
 
 ```sh
-python3 -m cristallizing new --save nile.save.json
+python3 -m cristallizing new --scenario shop --save nile.save.json
 python3 -m cristallizing dispatch egypt --save nile.save.json
 python3 -m cristallizing advance --days 28 --save nile.save.json
 ```
@@ -224,6 +237,8 @@ python3 -m cristallizing advance --days 28 --save nile.save.json
 归队时读来信决定是否登船。石码可以放左盘、放右盘，也能留在桌上。看清哪边已经更重，想想后面的小石码能不能把差额补回来。第一轮没平衡时可以重来一次，也可直接带回另一种收获。校秤结果与现金、以往的旅程和店主的品行无关。
 
 夜航结束后用 `card E1` 查看标本。用 `papyrus` 查看旅记。两条命令都需要加上 `python3 -m cristallizing` 前缀及本局存档参数。
+
+</details>
 
 ## 独立短篇 · 返航前的三天
 
@@ -248,9 +263,11 @@ python3 -m cristallizing advance --days 3 --save letter.save.json
 - `new --seed 任意字符串` 可供多人复盘。请用相同版本的游戏与 Python。默认种子随机。已知结果和后续线索能从本地文件推断，请自愿盲玩。
 - 命令加 `--json` 可读结构化结果。失败时返回非零退出码，错误写入标准错误。脚本应在失败时停下。用 `status --json` 的 `revision` 配合 `--revision 版本号` 防止误操作旧局面。
 - 写操作可附 `--request-id 唯一编号`。重复的同一请求返回首次收据，可能与当前状态不同。请求号不可换动作复用。开局与只读操作不接受请求号。
-- 运行 `python3 -m unittest -v` 可检查两个剧本。首版只有一季，员工可按次、按周或签季约。跨年经营、自由命名、全球航线与可分享的图像卡片仍在设计中。
+- 运行 `python3 -m unittest -v` 可检查长线、经典两季和独立短篇。
 
-## 创作取材
+<details>
+<summary>创作取材（含剧透）</summary>
+
 
 白鸦峡湾以[《散文埃达》中奥丁在密米尔之井求取智慧的情节](https://faculty.washington.edu/balick/astro190/Guest_Lectures2019/2019.Gylfaginning%20Creation%2C%20Old%20Norse%20myth.pdf)为灵感。
 
@@ -259,3 +276,5 @@ python3 -m cristallizing advance --days 3 --save letter.save.json
 南山古道取材于[《山海经·南山经》首列山系](https://zh.wikisource.org/zh-hans/山海經/南山經)。五处山名、山中物产与异兽特征按原文改写。古籍记载此列从招摇到箕尾共十座山。第十一山、每条采样路线、异兽的动作与具体藏品都是游戏虚构。沿用古代物产名称不代表现代矿物鉴定结论。
 
 尼罗河西岸的故事将[心形圣甲虫与称心](https://www.metmuseum.org/art/collection/search/552611)、[太阳神的最后两段夜航](https://www.metmuseum.org/art/collection/search/550898)和[青金石、红玉髓、绿松石镶嵌的圣甲虫戒指](https://www.metmuseum.org/art/collection/search/545530)放在同一条船上。以上链接指向大都会艺术博物馆藏品。AI 店主、账本校秤、石码的重量和奖品都是游戏原创。
+
+</details>

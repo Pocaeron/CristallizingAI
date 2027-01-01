@@ -1,10 +1,16 @@
 """雾湾岛。先固定自然事件，再接受店主的回复。"""
 
+from datetime import date
 import random
 
 
 SEASONS = ("秋", "春")
 SEASON_DAYS = 28
+
+
+def today():
+    """真实日期。只有 new --daily 的存档会用到，隔天才续上。"""
+    return date.today().isoformat()
 
 
 def term(day):
@@ -21,8 +27,14 @@ def local(day):
     return (day - 1) % SEASON_DAYS + 1
 
 
-def stamp(day):
-    return f"{SEASONS[term(day)]} {local(day)}"
+def season_name(day):
+    season = term(day)
+    return f"第{season // 4 + 1}年{'秋冬春夏'[season % 4]}"
+
+
+def stamp(day, game=None):
+    label = season_name(day) if game and "campaign" in game else SEASONS[term(day)]
+    return f"{label} {local(day)}"
 
 
 PAUSES = {
@@ -149,5 +161,5 @@ def land(g):
         return "inlet"
     g["notes"].append("涨潮那一刻，整片崖壁响了。成千上万枚空腔在海水里一起鸣唱。")
     label = "复访" if any("雾湾岛「鸣潮壁」" in entry for entry in g["journal"]) else "首次近距离记录"
-    g["journal"].append(f"{stamp(g['day'])} · 雾湾岛「鸣潮壁」{label}，样本与现场底片各一。")
+    g["journal"].append(f"{stamp(g['day'], g)} · 雾湾岛「鸣潮壁」{label}，样本与现场底片各一。")
     return "chorus"

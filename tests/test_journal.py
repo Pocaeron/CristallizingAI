@@ -20,7 +20,7 @@ class JournalTest(TestCase):
         return run(self.cli.parse_args([*cmd.split(), "--save", str(self.save)]))
 
     def test_opening_pending_read_and_resume(self):
-        self.do("new --seed paper")
+        self.do("new --scenario shop --seed paper")
         p = self.do("journal")
         self.assertEqual((p["opening"], p["income"], p["expense"], p["available"]), (3000, 0, 0, 2760))
         self.assertNotIn("ledger", p)
@@ -40,7 +40,7 @@ class JournalTest(TestCase):
         self.do("resolve tide --choice A")
 
     def test_sealed_sale_week_and_ledger(self):
-        self.do("new --seed paper")
+        self.do("new --scenario shop --seed paper")
         self.do("buy G1")
         self.assertEqual(self.do("journal")["stock"]["raw"], 1)
         self.do("sell G1")
@@ -58,7 +58,7 @@ class JournalTest(TestCase):
         self.assertIn(str(p["cash"]), render(p).splitlines()[-1])
 
     def test_collection_closing_and_end(self):
-        self.do("new --seed paper")
+        self.do("new --scenario shop --seed paper")
         self.do("buy G1")
         state = self.do("open G1")
         self.do("keep G1")

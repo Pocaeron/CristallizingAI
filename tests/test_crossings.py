@@ -35,7 +35,7 @@ class CrossingTest(TestCase):
 
     def start(self, site, late=False):
         self.save.unlink(missing_ok=True)
-        opened = self.do("new --seed hi --plain")
+        opened = self.do("new --scenario shop --seed hi --plain")
         self.first_day = [skin.split(" · ")[0] for _, skin in opened["market"].values()]
         if late:
             self.do(f"advance --days {27 - travel(site)}")

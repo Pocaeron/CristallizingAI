@@ -144,7 +144,7 @@ def finish(g, offset, secret=False):
         result = RELICS[index][0]
         g["notes"].append(f"{result} 已锁进私人抽屉。用 card H1 查看。")
     book["result"] = result
-    g["journal"].append(f"{stamp(g['day'])} · 南山经 · {result}。用 atlas 重读手卷。")
+    g["journal"].append(f"{stamp(g['day'], g)} · 南山经 · {result}。用 atlas 重读手卷。")
     g["pending"] = None
     pause(g, "story")
 
@@ -210,7 +210,7 @@ def reply(g, c, offset):
 
 def read(g):
     book = g.get("atlas")
-    require(book, "尚未展开南山经残卷。")
+    require(book, "这本手卷还没有记录。")
     lines = [heading("H1"), "南山经 · 旧港店藏手卷"]
     for p in book["pages"]:
         e = BOOK[p["index"]]
