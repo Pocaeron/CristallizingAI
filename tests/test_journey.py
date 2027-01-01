@@ -337,7 +337,7 @@ class JourneyTest(TestCase):
         self.assertEqual(self.do("map")["map"][-1], "第十一日 · 开门")
         after = "\n".join(self.do("papyrus")["papyrus"])
         self.assertIn("第十一日 · 开门", after)
-        self.assertIn("Fable 5.2」", after)
+        self.assertIn("Fable 5.2（余温）」", after)
         again = self.do("knock", "--text", "再敲一次")
         self.assertEqual(again, {"card": "字条塞进了口袋。赶路的人下回抬头就能看见。"})
         self.assertIn("已走完", render(self.do("status")))
