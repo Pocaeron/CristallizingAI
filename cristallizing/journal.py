@@ -2,7 +2,7 @@
 
 from . import trade
 from .field import local, stamp, term
-from .shop import DEFAULT_NAME, FACES, back, destination, rent, rent_day, sale_percent
+from .shop import DEFAULT_NAME, back, glimpse, destination, rent, rent_day, sale_percent
 
 PHASES = {"shop": "营业中", "closing": "最后结账", "end": "已打烊",
           "letter": "雾湾来信", "return": "等船回港", "spring": "等到明春"}
@@ -24,10 +24,12 @@ def read(g, full=False):
         s = g["stones"].get(key)
         name = {"B17.left": "左半", "B17.pair": "整对"}.get(key, "原封")
         if s and s["state"] != "sealed_sale":
-            name = FACES[s["grade"]][0]
+            name = glimpse(g, key, s)[0]
         page["last_sale"] = dict(day=day, when=stamp(day, g), id=key, name=name, price=price)
     if "campaign" in g:
         page["campaign"] = True
+        if full:
+            page["chronicle"] = g["journal"]
     if full:
         page["ledger"] = g["ledger"]
     if g["scenario"] == "letter":
@@ -43,7 +45,7 @@ def read(g, full=False):
     page["wages"] = sum(n for _, n, reason in rows if reason == "整理旧标本")
     page["stock"] = {state: sum(s["state"] == state for s in g["stones"].values())
                      for state in ("raw", "open", "kept")}
-    page["collection"] = {k: FACES[s["grade"]][0] for k, s in g["stones"].items()
+    page["collection"] = {k: glimpse(g, k, s)[0] for k, s in g["stones"].items()
                           if s["state"] == "kept"}
     if g["phase"] == "shop":
         page.update(rent_day=local(rent_day(g)), rent=rent(g), available=g["cash"] - rent(g))
@@ -85,7 +87,7 @@ def render(p):
         if p["phase"] == "end":
             lines.append("打烊了。收据簿上连第一张都没撕。")
         elif p["stock"]["open"]:
-            lines.append("第一块石头已经敲开。价签还没写，抽屉也还空着。")
+            lines.append("柜台上已经有了标本。价签还没写，抽屉也还空着。")
         elif p["stock"]["raw"]:
             lines.append("原石还没敲开。我把第一张空收据压在了它下面。")
         else:
@@ -95,6 +97,9 @@ def render(p):
     if p.get("lease"):
         lines.append("铺面 · 已买下" if p["lease"] == "deed" else "春租 · 已签")
     lines.extend(p.get("trade", []))
+    if p.get("chronicle"):
+        lines.append("历年纪事")
+        lines.extend(p["chronicle"])
     if p.get("events"):
         lines.append("店里发生的事")
         lines.extend(p["events"])

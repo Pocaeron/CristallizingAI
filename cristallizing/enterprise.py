@@ -1,5 +1,5 @@
 """长线的店务。以绝对周和季结算，支出和收入都进同一本账。"""
-from . import trade
+from . import cabinet, trade
 from .field import draw, post, require, stamp, term
 
 BUILDINGS = {
@@ -43,6 +43,11 @@ def pieces(g):
             for s in g["stones"].values() if s["state"] == "kept"}
 
 
+def variety(g):
+    return {cabinet.KINDS[s["souvenir"] % len(cabinet.KINDS)] for s in g["stones"].values()
+            if "souvenir" in s and s["state"] == "kept"}
+
+
 def plans(g):
     c = g["campaign"]
     lines = ["扩建与展览 · 每次 build、auction 或 exhibit 占一天。"]
@@ -50,9 +55,10 @@ def plans(g):
         price = "已建" if k in c["buildings"] else f"{cost} 点"
         lines.append(f"build {k} · {price} · {effect}")
     lines += ["deed · 15000 点买下铺面，免周租。各项扩建不要求先买铺。",
-              "auction 编号 · 交 90 点送拍已开未挂牌的石头。按基价 85% 到 185% 竞拍，三成流拍。每周一次。",
+              "auction 编号 · 交 90 点送拍已鉴藏、未挂牌的标本。按基价 85% 到 185% 竞拍，三成流拍。每周一次。",
               f"本季展题「{topic(g)[0]}」 · {trade.STYLES[topic(g)[1]]}。现有 {len(pieces(g))} 种展品。",
-              "exhibit · 取不同产地、品种或工艺的私藏办展。收入 300，每种切题展品另加 110，最多算 6 种。"]
+              "exhibit · 取不同产地、品种或工艺的私藏办展。收入 300，每种切题展品另加 110，最多算 6 种。",
+              f"百物联展 · 私藏香料、贝壳、植物标本各至少一件，办展另收 150。已备 {len(variety(g))}/3 类。"]
     return lines
 
 
@@ -82,10 +88,13 @@ def act(g, cmd, k, faces):
     elif cmd == "exhibit":
         title, shape = topic(g)
         n = sum(style == shape for _, _, style in pieces(g))
-        amount = 300 + 110 * min(n, 6)
+        bonus = 150 if len(variety(g)) == len(cabinet.KINDS) else 0
+        amount = 300 + 110 * min(n, 6) + bonus
         c["show"] = term(g["day"])
         post(g, amount, "展览 " + title)
         line = f"「{title}」展 · {len(pieces(g))} 种展品，{n} 种切题。门票收入 {amount}。"
+        if bonus:
+            line += "含百物联展 150 点。"
         trade.note(g, line)
         g["journal"].append(f"{stamp(g['day'], g)} · {line}")
     else:

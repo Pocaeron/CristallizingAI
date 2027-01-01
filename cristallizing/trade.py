@@ -68,6 +68,8 @@ def note(g, text):
 
 
 def value(s, faces):
+    if "souvenir" in s:
+        return s["appraisal"]
     whole = s["finish"]["value"] if "finish" in s else faces[s["grade"]][2]
     # 拆开的一半只值整对的三分之一。合在一起才是那个价。
     return whole // 3 if "half" in s else whole

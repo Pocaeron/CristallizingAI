@@ -11,13 +11,13 @@ import sys
 import tempfile
 import zlib
 
-from . import crossings, egypt, enterprise, expeditions, journal, shanhai, trade, voyage
+from . import cabinet, crossings, egypt, enterprise, expeditions, journal, shanhai, trade, voyage
 from .field import require, season_name, stamp
 from .guide import GUIDE
-from .shop import (DEFAULT_NAME, FACES, RENT, SITES, act, actions, item, market, new_game, read_door,
+from .shop import (CABINET_OFFSET, DEFAULT_NAME, FACES, RENT, act, actions, item, market, new_game, read_door,
                    valid_origin, view)
 
-READS = ("map", "book", "plans", "crew", "board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
+READS = ("map", "book", "cabinet", "plans", "crew", "board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
 STATES = {"raw": "原石", "open": "已开", "kept": "私藏"}
 WRITES = trade.COMMANDS + ("next", "lead", "auction", "build", "exhibit", "batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close", "inscribe", "redeem", "renew", "deed", "spring",
@@ -41,7 +41,7 @@ def parser():
     p.add_argument("--text", help="inscribe 写在标本卡背面的一句话，或 knock 留在门缝里的字条")
     p.add_argument("--plain", action="store_true", help="new 时改用明文 JSON 存档，供调试和主持人使用")
     p.add_argument("--budget", type=int, help="batch 授权驻店 Iris 买一件的上限")
-    p.add_argument("--choice", choices=["A", "B", "C"])
+    p.add_argument("--choice", choices=["A", "B", "C", "D"])
     p.add_argument("--sell", choices=["B17.left", "B17.pair"])
     p.add_argument("--unlock", action="store_true")
     p.add_argument("--observe", choices=["scale", "tide"], help="标尺或潮位记录")
@@ -109,10 +109,14 @@ def validate(g):
         require(c["lead"] in c["crew"] and set(c["crew"]) <= expeditions.LEADS.keys()
                 and set(c["records"]) <= expeditions.STATIONS.keys()
                 and set(c["buildings"]) <= enterprise.BUILDINGS.keys(), "考察或店铺记录有误。")
+        for index, record in c.get("cabinet", {}).items():
+            require(index.isdecimal() and 0 <= int(index) < len(cabinet.FACES)
+                    and 0 <= record["best"] < len(cabinet.GRADES) and record["count"] > 0,
+                    "百物柜记录无效。")
         if g["trip"]:
             t = g["trip"]
             require(t["site"] in expeditions.STATIONS and t["lead"] in c["crew"]
-                    and t["route"] in (None, "A", "B", "C")
+                    and t["route"] in (None, "A", "B", "C", "D")
                     and t["launch"] < g["day"] < t["back"], "航程记录有误。")
     else:
         require(g["scenario"] in ("shop", "letter") and 1 <= g["day"] <= (56 if g["scenario"] == "shop" else 28),
@@ -123,11 +127,22 @@ def validate(g):
     require(g.get("lease") in (None, "renew", "deed"), "租约记录有误。")
     require(all(s.get("half") in (None, "左", "右") for s in g["stones"].values()), "拆半记录有误。")
     require(0 <= g.get("unread", 0) <= len(g.get("door", [])), "门口的字条数目不对。")
+    counts = {}
     for s in g["stones"].values():
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept", "sent")
                 and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
         require(valid_origin(s["source"], s["grade"]), "标本产地与编号不符。")
+        if s["source"] == "cabinet" or "souvenir" in s:
+            require("campaign" in g and s["source"] == "cabinet"
+                    and s["grade"] == CABINET_OFFSET + s["souvenir"]
+                    and s["state"] in ("open", "kept", "sold", "sent")
+                    and "price" not in s and s["appraisal"] > 0
+                    and 0 <= s["quality"] < len(cabinet.GRADES) and s["origin"]
+                    and str(s["souvenir"]) in c["cabinet"], "百物柜登记有误。")
+            key = str(s["souvenir"])
+            n, best = counts.get(key, (0, 0))
+            counts[key] = n+1, max(best, s["quality"])
         if "fieldsite" in s:
             require("campaign" in g and s["fieldsite"] in g["campaign"]["records"], "考察来源缺失。")
         if "ask" in s:
@@ -139,6 +154,9 @@ def validate(g):
         if "finish" in s:
             require(s["state"] in ("open", "sold", "kept", "sent") and "price" in s
                     and s["finish"]["style"] in trade.FEES and s["finish"]["value"] > 0, "加工记录有误。")
+    if "campaign" in g:
+        require(counts == {i: (v["count"], v["best"]) for i, v in c.get("cabinet", {}).items()},
+                "百物柜数量或品相有误。")
     require(sum("ask" in s for s in g["stones"].values()) <= 1, "寄售位冲突。")
     if g.get("display"):
         require(g["stones"][g["display"]]["state"] == "kept", "展柜须为私藏。")
@@ -150,7 +168,7 @@ def valid_name(name):
 
 
 def read(g, cmd, key):
-    guides = {"map": expeditions.chart, "book": expeditions.book, "crew": expeditions.crew,
+    guides = {"cabinet": cabinet.page, "map": expeditions.chart, "book": expeditions.book, "crew": expeditions.crew,
               "plans": enterprise.plans}
     if cmd in guides:
         require("campaign" in g, "这页只在长线模式开放。")
@@ -183,6 +201,7 @@ def read(g, cmd, key):
 
 def run(args):
     cmd, key, path = args.command, args.target, args.save
+    require(args.choice != "D" or (cmd == "resolve" and key == "survey"), "D 只用于长线考察来电。")
     if cmd == "journal":
         require(key in (None, "full"), "请用 journal 看摘要，或 journal full 看明细。")
     elif cmd == "dispatch":
@@ -266,7 +285,7 @@ def run(args):
 
 
 def render(data):
-    for page in ("map", "book", "plans", "crew"):
+    for page in ("map", "book", "cabinet", "plans", "crew"):
         if page in data:
             return "\n".join(data[page])
     if "board" in data or "cuts" in data:
@@ -303,7 +322,7 @@ def render(data):
             if "return_day" in data:
                 lines.append(f"{data['destination']} · 预计 {data['return_day']} 日归队")
             elif data.get("campaign"):
-                lines.append(f"领队 {data['lead']} · map 看船期与费用，book 看考察进度。")
+                lines.append(f"领队 {data['lead']} · map 看船期，book 看进度，百物柜本季偏爱{data.get('demand', '藏品')}。")
             elif data.get("routes"):
                 lines.append("远门 · " + "  /  ".join(f"{label.split(' · ')[-1]} {days} 天 −{cost}"
                                                     for _, label, days, cost in data["routes"]))
@@ -328,6 +347,8 @@ def render(data):
                 lease["state"], f"春租 {lease['renew']} · renew　买下铺面 {lease['deed']} · deed"))
         for s in data.get("stock", []):
             label = s.get("name", s["skin"])
+            if s["id"].startswith("R") and "name" in s:
+                label += " · " + s["skin"]
             extra = "透视 · " + s["vision"] if "vision" in s else s.get("Iris", "")
             if "finish" in s:
                 extra += " " + trade.STYLES[s["finish"]["style"]] + " · " + s["finish"]["result"]
@@ -340,9 +361,26 @@ def render(data):
             if "offer" in s:
                 extra += f"  报价 {s['offer']}"
             lines.append(f"店内  {s['id']}  {label}  {STATES.get(s['state'], s['state'])}  {extra}".rstrip())
-        lines += data.get("journal", [])
-    if data["actions"]:
-        lines.append("可选  " + "  /  ".join(data["actions"]))
+        history = data.get("journal", [])
+        if data.get("campaign") and len(history) > 3:
+            lines.append("最近三条纪事 · journal full 可回看全部")
+            history = history[-3:]
+        lines += history
+    menu = data["actions"]
+    if data.get("campaign") and len(menu) > 25:
+        # 只精简文字摘要，actions 命令和 JSON 输出保留所有可执行的具体指令。
+        seen = {}
+        short = []
+        for command in menu:
+            verb = command.split()[0]
+            seen[verb] = seen.get(verb, 0) + 1
+            if seen[verb] <= 3:
+                short.append(command)
+        if len(short) < len(menu):
+            lines.append("同类动作各列三条 · actions 查全部，map 查全部航线")
+            menu = short
+    if menu:
+        lines.append("可选  " + "  /  ".join(menu))
     else:
         lines.append("已打烊。仍可查看 journal、status、ledger、papyrus 和已开标本的 card。")
     return "\n".join(lines)

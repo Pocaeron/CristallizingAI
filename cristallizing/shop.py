@@ -2,7 +2,7 @@
 
 import re
 
-from . import crossings, egypt, enterprise, expeditions, shanhai, trade, voyage
+from . import cabinet, crossings, egypt, enterprise, expeditions, shanhai, trade, voyage
 from .themes import heading
 from .field import (check_camp, draw, land, last_day, letter_day, letter_reply, local, pause, post,
                     require, season_name, stamp, start_letter, term)
@@ -56,9 +56,11 @@ SHANHAI_OFFSET = len(FACES)
 FACES += shanhai.RELICS
 EGYPT_OFFSET = len(FACES)
 FACES += egypt.RELICS
+CABINET_OFFSET = len(FACES)
+FACES += cabinet.FACES
 SITES = {**crossings.SITES, "shanhai": shanhai.SITE, "egypt": egypt.SITE}
 FIELDS = {**SITES, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
-SOURCES = {**FIELDS, **crossings.ORIGINS, "ithaca": voyage.PORT, "scroll": shanhai.ORIGIN, "duat": egypt.ORIGIN}
+SOURCES = {"cabinet": "旅行集市", **FIELDS, **crossings.ORIGINS, "ithaca": voyage.PORT, "scroll": shanhai.ORIGIN, "duat": egypt.ORIGIN}
 
 
 def valid_origin(source, grade):
@@ -72,7 +74,9 @@ def valid_origin(source, grade):
         return source == "uku"
     if grade < EGYPT_OFFSET:
         return source == "scroll"
-    return source == "duat" and grade < len(FACES)
+    if grade < CABINET_OFFSET:
+        return source == "duat"
+    return source == "cabinet" and grade < len(FACES)
 
 
 def glimpse(g, k, s):
@@ -188,8 +192,8 @@ def new_game(seed, scenario, name=None):
     return g
 
 
-def lot(g, key, source, *, weights=None):
-    rng = draw(g, "stone", key)
+def lot(g, key, source, *, weights=None, stream="stone"):
+    rng = draw(g, stream, key)
     grade = rng.choices(range(6), weights=weights or {
         "egypt": (12, 25, 41, 17, 5, 0),
         "shanhai": (12, 32, 38, 15, 3, 0),
@@ -219,6 +223,8 @@ def sale_percent(g):
 
 def quote(g, s):
     value = 110 if s["state"] == "raw" else trade.value(s, FACES)
+    if "souvenir" in s and cabinet.KINDS[s["souvenir"] % 3] == cabinet.demand(g):
+        value = value * 130 // 100
     return value * sale_percent(g) // 100
 
 
@@ -229,7 +235,7 @@ def item(g, k):
         face += f" · {s['half']}半"
         other = g["stones"].get(twin(k))
         detail = "这一半托着一枚乳白小球。" + (ELSEWHERE[other["state"]] if other else "")
-    row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
+    row = dict(id=k, origin=s.get("origin", SOURCES[s["source"]]), skin=s["skin"], state=s["state"])
     if "fieldsite" in s:
         row["origin"] = expeditions.STATIONS[s["fieldsite"]].name
     if s["state"] not in ("raw", "sealed_sale"):
@@ -262,7 +268,7 @@ def actions(g):
     if g["phase"] == "end" and "campaign" in g:
         return ["next"]
     if g["pending"] == "survey":
-        return ["resolve survey --choice " + c for c in ("ABC" if g["cash"] >= 240 else "AB")]
+        return ["resolve survey --choice " + c for c in ("ABCD" if g["cash"] >= 240 else "ABD")]
     if g["phase"] == "end":
         ready = g["scenario"] == "shop" and term(g["day"]) == 0 and g.get("lease")
         return ["spring"] if ready else []
@@ -315,7 +321,7 @@ def actions(g):
         elif s["state"] == "sold" and not s.get("redeemed") and cash >= redeem_cost(g, k):
             cmds.append("redeem " + k)
     if "campaign" in g:
-        cmds.extend(["map", "book", "crew", "plans"])
+        cmds.extend(["map", "book", "cabinet", "crew", "plans"])
         cmds.extend(enterprise.actions(g))
     if "campaign" not in g and not g.get("lease") and cash >= SPRING_RENT and term(g["day"]) == 0:
         cmds.append("renew")
@@ -342,6 +348,7 @@ def view(g):
     if "campaign" in g:
         data["campaign"] = True
         data["lead"] = g["campaign"]["lead"]
+        data["demand"] = cabinet.demand(g)
     if g["scenario"] == "shop":
         data["day"] = local(g["day"])
     if g.get("unread"):

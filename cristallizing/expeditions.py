@@ -1,7 +1,7 @@
 """长线自然考察。站点归属、季节、当地线索与神话入口。"""
 from typing import NamedTuple
 
-from . import crossings, egypt, shanhai, voyage
+from . import cabinet, crossings, egypt, shanhai, voyage
 from .field import draw, local, post, require, stamp
 
 
@@ -71,7 +71,7 @@ def init(g):
     g["campaign"] = dict(lead="Finn", crew={"Finn": 0, "Hazel": 0}, records={}, marks=[],
                          stories=[], buildings=[], work=0)
     g["notes"] += ["门后钉着一张旧地图。铅笔圈起十五个地方，圈里什么也没写。",
-                   "长线开张 · map 看船期，book 翻图鉴，crew 选领队，plans 看扩建。"]
+                   "长线开张 · map 看船期，book 翻图鉴，cabinet 看百物柜，crew 选领队，plans 看扩建。"]
 
 
 def fare(g, site):
@@ -88,6 +88,14 @@ def routes(g):
             if local(g["day"]) + s.days <= 28 and fare(g, k) <= g["cash"]]
 
 
+WEATHER = (("逆风", -12), ("平稳", 0), ("晴窗", 12))
+
+
+def forecast(g, site, day):
+    # 同站同周的预报固定，不能退出菜单反复刷新。出发后沿用出发周。
+    return draw(g, "weather/" + site, (day - 1) // 7).choices(WEATHER, [2, 5, 3])[0]
+
+
 def chart(g):
     allowed = routes(g)
     lines = ["考察簿 · ★ 当季  × 本日无法发船。dispatch 站名代码，同行者共用一台相机。"]
@@ -95,8 +103,8 @@ def chart(g):
         rec = g["campaign"]["records"].get(k, {})
         sym = "★" if g["season"].endswith(s.best) else " "
         lines.append(f"{sym}{' ' if k in allowed else '×'} {k} · {REGIONS[s.region][0]} / {s.name} "
-                     f"{s.days}天 {fare(g, k)}点 · {s.best}旺季 · 已访{rec.get('visits', 0)}次")
-    return lines + ["临行只付往返费用。中途有一次来电，额外支出由你决定。季末前必须回港。"]
+                     f"{s.days}天 {fare(g, k)}点 · {s.best}旺季 · {forecast(g, k, g['day'])[0]} · 已访{rec.get('visits', 0)}次 · 百物 {cabinet.progress(g, k)}/3")
+    return lines + ["预报按出发周固定。逆风让观察与深探空手率增加 12 个百分点，晴窗降低 12 个百分点。", "临行只付往返费用。中途有一次来电，额外支出由你决定。季末前必须回港。"]
 
 
 def crew(g):
@@ -137,14 +145,16 @@ def camp(g):
     if not t or t["route"] or g["day"] != (t["launch"] + t["back"] + 1) // 2:
         return
     s = STATIONS[t["site"]]
+    weather, shift = forecast(g, t["site"], t["launch"])
     g["pending"] = "survey"
-    g["notes"] += [f"{t['lead']} · {s.name}来电。{s.report}",
-                   "A 装一枚稳妥的原石回去。B 留下来观察，记入自然图鉴，可能空手。",
-                   "C 加付 240 深探，约四成空手，有机会带回罕见晶洞。" if g["cash"] >= 240 else "深探费 240，手头不够。"]
+    g["notes"] += [f"{t['lead']} · {s.name}来电。{weather}。{s.report}",
+                   f"A 装一枚原石。B 留下观察记录，{30-shift}% 带不回原石。",
+                   f"C 加付 240 深探，{42-shift}% 空手，有机会带回罕见晶洞。" if g["cash"] >= 240 else "深探费 240，手头不够。",
+                   "D 用采集时间去当地换样，保证带回一件香料、贝壳或植物标本，放弃原石。"]
 
 
 def answer(g, choice):
-    require(choice in ("A", "B", "C"), "请选 A、B 或 C。")
+    require(choice in ("A", "B", "C", "D"), "请按来电选 A、B、C 或 D。")
     if choice == "C":
         require(g["cash"] >= 240, "深探费不足。")
         post(g, -240, "深探补给")
@@ -191,7 +201,7 @@ def book(g):
             if s.region != region:
                 continue
             lines.append(f"{s.name} ×{r['visits']} · 首访 {r['first']} · "
-                         + (s.mineral if r.get("opened") else "样本待开")
+                         + (s.mineral if r.get("opened") else "矿样未鉴藏")
                          + (f" · {s.life}。{s.report}" if r.get("observed") else ""))
             if r.get("wonder"):
                 lines.append(f"  ★ {r['wonder']} · {s.find}")
@@ -214,20 +224,26 @@ def arrive(g, make_lot, faces):
     date = stamp(g["day"], g)
     rec = c["records"].setdefault(site, dict(visits=0, first=date))
     rec["visits"] += 1
-    rng = draw(g, "field/" + site, t["launch"])
+    _, shift = forecast(g, site, t["launch"])
+    key = f"{site}/{t['launch']}"
     peak = g["season"].endswith(s.best)
     if way == "B" or (name == "Evelyn" and way == "C"):
         rec["observed"] = True
         g["notes"].append(f"底片显影 · {s.life}。{s.report}")
     rare = (4 if way == "A" else 14) + 9 * peak + 7 * (name == "Hazel")
-    if rng.randrange(100) < rare and not rec.get("wonder"):
+    # 重访慢慢缩小搜索范围，仍不能通过翻页或读档重掷。
+    rare += min(30, 3 * (rec["visits"] - 1))
+    if draw(g, "wonder", key).randrange(100) < rare and not rec.get("wonder"):
         rec["wonder"] = date
         g["notes"].append(f"首次发现 · {s.find}")
         g["journal"].append(f"{date} · {s.name} · {s.find}")
-    empty = rng.randrange(100) < {"A": 0, "B": 30, "C": 42}[way]
+    if way == "D":
+        cabinet.collect(g, t, s, len(faces) - len(cabinet.FACES), peak, shift)
+        return
+    empty = way != "A" and draw(g, "loss", key).randrange(100) < {"B": 30, "C": 42}[way] - shift
     if empty:
         g["notes"].append(f"{name} 空手回来。船票泡软了，底片还能看。")
-        if name == "Oliver":
+        if name == "Oliver" and way == "C":
             post(g, t["fee"] // 2, "Oliver 退回备用运输费")
             g["notes"].append("Oliver 退回了一半船费。")
     else:
@@ -235,7 +251,8 @@ def arrive(g, make_lot, faces):
         weights = {"A": [9, 21, 43, 23, 4, 0], "B": [10, 27, 38, 21, 4, 0],
                    "C": [6, 13, 24, 33, 20, 4]}[way]
         # 先固定品级，再生成与品级相关的外皮提示。
-        stone = make_lot(g, k, "shore", weights=weights)
+        stone = make_lot(g, k, "shore", weights=weights, stream="deposit/" + site)
+        cabinet.collect(g, t, s, len(faces) - len(cabinet.FACES), peak, shift)
         stone["fieldsite"] = site
         g["stones"][k] = stone
         g["notes"].append(f"{name} 从{s.name}带回 {k}。还没敲开。")
