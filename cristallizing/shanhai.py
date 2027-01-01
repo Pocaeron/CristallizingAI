@@ -144,7 +144,7 @@ def finish(g, offset, secret=False):
         result = RELICS[index][0]
         g["notes"].append(f"{result} 已锁进私人抽屉。用 card H1 查看。")
     book["result"] = result
-    g["journal"].append(f"{stamp(g['day'])} · 南山经 · {result}。用 atlas 重读手卷。")
+    g["journal"].append(f"{stamp(g['day'], g)} · 南山经 · {result}。用 atlas 重读手卷。")
     g["pending"] = None
     pause(g, "story")
 

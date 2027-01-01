@@ -11,15 +11,15 @@ import sys
 import tempfile
 import zlib
 
-from . import crossings, egypt, journal, shanhai, trade, voyage
-from .field import require, stamp
+from . import crossings, egypt, enterprise, expeditions, journal, shanhai, trade, voyage
+from .field import require, season_name, stamp
 from .guide import GUIDE
 from .shop import (DEFAULT_NAME, FACES, RENT, SITES, act, actions, item, market, new_game, read_door,
                    valid_origin, view)
 
-READS = ("board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
+READS = ("map", "book", "plans", "crew", "board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card", "guide")
 STATES = {"raw": "原石", "open": "已开", "kept": "私藏"}
-WRITES = trade.COMMANDS + ("batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
+WRITES = trade.COMMANDS + ("next", "lead", "auction", "build", "exhibit", "batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close", "inscribe", "redeem", "renew", "deed", "spring",
           "split", "send", "knock")
 SEAL = "CRISTALLIZING 封存存档 · 里面有没敲开的石头和没走到的路。盲玩的店主请只读游戏输出，别拆这个文件。"
@@ -28,12 +28,12 @@ SEAL = "CRISTALLIZING 封存存档 · 里面有没敲开的石头和没走到的
 def parser():
     p = argparse.ArgumentParser(description="奇珍事务所 · 先读 guide，再 new 开张。status 看柜台，journal 翻经营手记。")
     p.add_argument("command", choices=("new",) + READS + WRITES)
-    p.add_argument("target", nargs="?", help="journal 可加 full 查看明细，其他命令可填标本编号、电报编号或考察站 north / andes / shanhai / egypt")
+    p.add_argument("target", nargs="?", help="journal 可加 full 查看明细，其他命令可填标本编号、电报编号或考察站代码（map）")
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
     p.add_argument("--name", help="new 时给店起名，最多 20 个字，默认「奇珍事务所」")
-    p.add_argument("--scenario", choices=["shop", "letter"], help="new 可选一季营业或雾湾岛回电")
+    p.add_argument("--scenario", choices=["long", "shop", "letter"], help="默认 long 长线。shop 两季试玩，letter 雾湾岛回电")
     p.add_argument("--days", type=int, help="advance 或 batch 最多推进天数")
     p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
     p.add_argument("--style", choices=trade.FEES, help="cut 加工方式")
@@ -102,8 +102,21 @@ def atomic(path, text):
 
 def validate(g):
     require(isinstance(g, dict) and g.get("version") == 1, "未知存档格式。")
-    require(g["scenario"] in ("shop", "letter") and 1 <= g["day"] <= (56 if g["scenario"] == "shop" else 28),
-            "存档日期或剧本错误。")
+    if "campaign" in g:
+        c = g["campaign"]
+        require(g["scenario"] == "shop" and type(g["day"]) is int and g["day"] > 0
+                and g["season"] == season_name(g["day"]), "长线日历有误。")
+        require(c["lead"] in c["crew"] and set(c["crew"]) <= expeditions.LEADS.keys()
+                and set(c["records"]) <= expeditions.STATIONS.keys()
+                and set(c["buildings"]) <= enterprise.BUILDINGS.keys(), "考察或店铺记录有误。")
+        if g["trip"]:
+            t = g["trip"]
+            require(t["site"] in expeditions.STATIONS and t["lead"] in c["crew"]
+                    and t["route"] in (None, "A", "B", "C")
+                    and t["launch"] < g["day"] < t["back"], "航程记录有误。")
+    else:
+        require(g["scenario"] in ("shop", "letter") and 1 <= g["day"] <= (56 if g["scenario"] == "shop" else 28),
+                "存档日期或剧本错误。")
     require(sum(row[1] for row in g["ledger"]) == g["cash"], "账本与余额不一致。")
     require(isinstance(g["receipts"], dict) and isinstance(g["notes"], list), "存档缺少有效记录。")
     require("name" not in g or valid_name(g["name"]), "店名有误。")
@@ -115,6 +128,8 @@ def validate(g):
                 and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
         require(valid_origin(s["source"], s["grade"]), "标本产地与编号不符。")
+        if "fieldsite" in s:
+            require("campaign" in g and s["fieldsite"] in g["campaign"]["records"], "考察来源缺失。")
         if "ask" in s:
             require(s["state"] == "open" and isinstance(s["ask"], int) and 1 <= s["ask"] <= 99999,
                     "挂牌状态有误。")
@@ -135,6 +150,11 @@ def valid_name(name):
 
 
 def read(g, cmd, key):
+    guides = {"map": expeditions.chart, "book": expeditions.book, "crew": expeditions.crew,
+              "plans": enterprise.plans}
+    if cmd in guides:
+        require("campaign" in g, "这页只在长线模式开放。")
+        return {cmd: guides[cmd](g)}
     if cmd == "board":
         return trade.board(g, FACES, market(g))
     if cmd == "workshop":
@@ -146,7 +166,7 @@ def read(g, cmd, key):
     if cmd == "atlas":
         return shanhai.read(g)
     if cmd == "ledger":
-        return {"ledger": g["ledger"], "cash": g["cash"]}
+        return {"ledger": g["ledger"], "cash": g["cash"], **({"campaign": True} if "campaign" in g else {})}
     if cmd == "actions":
         return {"actions": actions(g)}
     if cmd == "card":
@@ -166,9 +186,9 @@ def run(args):
     if cmd == "journal":
         require(key in (None, "full"), "请用 journal 看摘要，或 journal full 看明细。")
     elif cmd == "dispatch":
-        require(key is None or key in SITES, "未知考察站。")
+        require(key is None or key in expeditions.STATIONS, "未知考察站。")
     else:
-        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem", "split", "send")),
+        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("lead", "build", "auction", "workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight", "inscribe", "redeem", "split", "send")),
                 "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None and args.name is None),
             "种子、剧本和店名只用于 new。")
@@ -191,7 +211,7 @@ def run(args):
     with writer(path):
         if cmd == "new":
             require(not path.exists(), "已有存档。请用 --save 另选新路径。")
-            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "shop", args.name)
+            g = new_game(args.seed or secrets.token_hex(8), args.scenario or "long", args.name)
             if args.plain:
                 g["plain"] = True
             result = view(g)
@@ -246,6 +266,9 @@ def run(args):
 
 
 def render(data):
+    for page in ("map", "book", "plans", "crew"):
+        if page in data:
+            return "\n".join(data[page])
     if "board" in data or "cuts" in data:
         return trade.render(data)
     if data.get("kind") == "business_journal":
@@ -257,7 +280,7 @@ def render(data):
     if "card" in data:
         return data["card"]
     if "ledger" in data:
-        return "\n".join([f"{stamp(d):>5} 日  {n:+6}  {r}" for d, n, r in data["ledger"]]
+        return "\n".join([f"{stamp(d, data):>5} 日  {n:+6}  {r}" for d, n, r in data["ledger"]]
                          + [f"结余 {data['cash']} 点"])
     lines = []
     if "day" in data:
@@ -268,16 +291,19 @@ def render(data):
         lines += [f"门缝里有张字条 · 「{text}」" for text in data.get("door", [])]
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
-        if data["pending"] in voyage.STAGES + crossings.STAGES + shanhai.STAGES + egypt.STAGES:
+        if data["pending"] == "survey" or data["pending"] in voyage.STAGES + crossings.STAGES + shanhai.STAGES + egypt.STAGES:
             lines.append("回电  " + "  /  ".join(data["actions"]))
             return "\n".join(lines)
         if "market" in data:
             due = data.get("rent", RENT)
             rent = f"租金 {due} 于 {data['rent_day']} 日收取" if due else "铺面自有，不收租"
             lines.append(f"{rent}  ·  相机 / {data['camera']}")
-            lines.append("整理 +120  /  鉴定 −40  /  开石 −20")
+            pay = data.get("rates", {}).get("work", 120)
+            lines.append(f"整理 +{pay}  /  鉴定 −40  /  开石 −20")
             if "return_day" in data:
                 lines.append(f"{data['destination']} · 预计 {data['return_day']} 日归队")
+            elif data.get("campaign"):
+                lines.append(f"领队 {data['lead']} · map 看船期与费用，book 看考察进度。")
             elif data.get("routes"):
                 lines.append("远门 · " + "  /  ".join(f"{label.split(' · ')[-1]} {days} 天 −{cost}"
                                                     for _, label, days, cost in data["routes"]))
@@ -295,7 +321,10 @@ def render(data):
         if "lease" in data:
             lease = data["lease"]
             more = "" if not data["actions"] else f"　买下铺面再付 {lease['deed']} · deed"
-            lines.append({"deed": "铺面 · 已买下", "renew": "春租 · 已签" + more}.get(
+            if data.get("campaign"):
+                lines.append("铺面 · 已买下" if lease["state"] == "deed" else f"房契 {lease['deed']} 点")
+            else:
+                lines.append({"deed": "铺面 · 已买下", "renew": "春租 · 已签" + more}.get(
                 lease["state"], f"春租 {lease['renew']} · renew　买下铺面 {lease['deed']} · deed"))
         for s in data.get("stock", []):
             label = s.get("name", s["skin"])

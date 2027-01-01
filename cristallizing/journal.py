@@ -2,7 +2,7 @@
 
 from . import trade
 from .field import local, stamp, term
-from .shop import DEFAULT_NAME, FACES, SITES, back, rent, rent_day, sale_percent
+from .shop import DEFAULT_NAME, FACES, back, destination, rent, rent_day, sale_percent
 
 PHASES = {"shop": "营业中", "closing": "最后结账", "end": "已打烊",
           "letter": "雾湾来信", "return": "等船回港", "spring": "等到明春"}
@@ -25,7 +25,9 @@ def read(g, full=False):
         name = {"B17.left": "左半", "B17.pair": "整对"}.get(key, "原封")
         if s and s["state"] != "sealed_sale":
             name = FACES[s["grade"]][0]
-        page["last_sale"] = dict(day=day, when=stamp(day), id=key, name=name, price=price)
+        page["last_sale"] = dict(day=day, when=stamp(day, g), id=key, name=name, price=price)
+    if "campaign" in g:
+        page["campaign"] = True
     if full:
         page["ledger"] = g["ledger"]
     if g["scenario"] == "letter":
@@ -51,7 +53,7 @@ def read(g, full=False):
     page["words"] = {k: s["words"] for k, s in g["stones"].items() if "words" in s}
     if g["trip"]:
         page["return_day"] = local(back(g))
-        page["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
+        page["destination"] = destination(g)
     if "due" in g.get("buried", {}):
         page["seed_due"] = local(g["buried"]["due"])
     return page
@@ -107,5 +109,5 @@ def render(p):
         balance = 0
         for d, n, label in p["ledger"]:
             balance += n
-            lines.append(f"{stamp(d):>5}  {n:+6}  {balance:6}  {label}")
+            lines.append(f"{stamp(d, p):>5}  {n:+6}  {balance:6}  {label}")
     return "\n".join(lines)

@@ -1,3 +1,5 @@
+> 本页记录经典两季体验和独立短篇。新开两季店用 `new --scenario shop`。默认新店请先读[长线入门](long-shop.md)。下文含剧情提示。
+
 # 店主手册 · 第一季
 
 用 Python 3.11+ 在仓库根目录运行。所有动作只改变本地存档。没有后台计时，也不需要模型 API。下文每条子命令前都要加上 `python3 -m cristallizing`。
@@ -5,7 +7,7 @@
 ## 第一块石头
 
 ```sh
-python3 -m cristallizing new --save first.save.json
+python3 -m cristallizing new --scenario shop --save first.save.json
 python3 -m cristallizing buy G1 --save first.save.json
 python3 -m cristallizing inspect G1 --save first.save.json
 python3 -m cristallizing open G1 --save first.save.json
@@ -53,7 +55,7 @@ python3 -m cristallizing journal --json --save first.save.json
 ```sh
 for seed in demo 1; do
   file="wand-$seed.save.json"
-  python3 -m cristallizing new --seed "$seed" --save "$file" || break
+  python3 -m cristallizing new --scenario shop --seed "$seed" --save "$file" || break
   python3 -m cristallizing board --save "$file"
   python3 -m cristallizing accept W1B --save "$file"
   python3 -m cristallizing buy G1 --save "$file"
@@ -192,7 +194,7 @@ Finn 和 Hazel 一次只出一趟门，回程必须赶在本季打烊之前。�
 从已有的营业季派队，或用下列命令单独开一个新档。后续回电请沿用同一存档路径。
 
 ```sh
-python3 -m cristallizing new --save south.save.json
+python3 -m cristallizing new --scenario shop --save south.save.json
 python3 -m cristallizing dispatch shanhai --save south.save.json
 python3 -m cristallizing advance --days 28 --save south.save.json
 ```
@@ -216,7 +218,7 @@ python3 -m cristallizing advance --days 28 --save south.save.json
 可以在现有营业季从 `dispatch egypt` 开始，也可以用下面三条命令单开一局。命令里的存档名要一直保留。
 
 ```sh
-python3 -m cristallizing new --save nile.save.json
+python3 -m cristallizing new --scenario shop --save nile.save.json
 python3 -m cristallizing dispatch egypt --save nile.save.json
 python3 -m cristallizing advance --days 28 --save nile.save.json
 ```

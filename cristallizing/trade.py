@@ -1,5 +1,6 @@
 """柜台、委托、工坊和雇员。顾客与加工使用独立随机流，读菜单不消耗机会。"""
 
+from . import expeditions
 from .field import draw, last_day, local, post, require, stamp
 
 STYLES = {"natural": "天然裂面", "polish": "磨边", "ball": "球体", "wand": "权杖"}
@@ -63,7 +64,7 @@ COMMANDS = ("accept", "deliver", "cut", "list", "unlist", "show", "hide", "hire"
 
 def note(g, text):
     g["notes"].append(text)
-    g.setdefault("shop_events", []).append(f"{stamp(g['day'])} 日 · {text}")
+    g.setdefault("shop_events", []).append(f"{stamp(g['day'], g)} 日 · {text}")
 
 
 def value(s, faces):
@@ -139,6 +140,7 @@ def payout(s, order, faces):
 
 def record_sale(g, k, price, name):
     s = g["stones"][k]
+    expeditions.record_action(g, k, "sell")
     s.pop("ask", None)
     s.update(state="sold", sold_for=price, buyer=name)
     post(g, price, "成交 " + k)
@@ -179,7 +181,10 @@ def prospects(g, k, method):
     # 针对这块料的不同走刀方向各自评估。料况只提示风险，不透露成品。
     fit = draw(g, "grain", f"{k}/{method}").randrange(3)
     risk = (28, 16, 7)[fit] + {"polish": -4, "wand": 0, "ball": 5}[method]
-    return dict(fee=FEES[method], grain=("暗裂多", "纹理交错", "纹路顺")[fit],
+    bench = "bench" in g.get("campaign", {}).get("buildings", [])
+    if bench:
+        risk = max(0, risk - 5)
+    return dict(fee=FEES[method] // (2 if bench else 1), grain=("暗裂多", "纹理交错", "纹路顺")[fit],
                 risk=risk, low=65 + 10 * fit, high=145 + 15 * fit)
 
 
@@ -268,6 +273,8 @@ def evening(g, faces):
             continue
         # 额外来客不会重抽第一位客人的预算。每晚只有一件寄售品。
         visitors = 1 + bool(g.get("display")) + active(g, "Vivian")
+        if "branch" in g.get("campaign", {}).get("buildings", []):
+            visitors += 1
         rng = draw(g, "visitors", day)
         best, visitor = 0, "客人"
         for _ in range(visitors):
@@ -312,7 +319,7 @@ def summary(g):
         lines.append("驻店 · " + " / ".join(staff))
     if g.get("orders"):
         lines.append("委托 · " + " / ".join(f"{o['id']} {o['terms']['name']} {o['state']}"
-                                              for o in g["orders"].values()))
+                                              for o in list(g["orders"].values())[-8:]))
     if g.get("patrons"):
         lines.append("来客成交 · " + " / ".join(f"{n} ×{v}" for n, v in g["patrons"].items()))
     return lines

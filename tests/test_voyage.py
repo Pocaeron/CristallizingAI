@@ -28,7 +28,7 @@ class VoyageTest(TestCase):
 
     def arrive(self, seed="blue", late=False):
         self.save.unlink(missing_ok=True)
-        self.do("new --seed " + seed)
+        self.do("new --scenario shop --seed " + seed)
         self.do("buy G1")
         self.do("open G1")
         self.do("keep G1")
@@ -119,7 +119,7 @@ class VoyageTest(TestCase):
             seed = next(str(i) for i in range(60)
                         if (draw({"seed": str(i)}, "wake", 1).randrange(4) == 0) == hit)
             self.save.unlink(missing_ok=True)
-            start = self.do("new --seed " + seed)
+            start = self.do("new --scenario shop --seed " + seed)
             self.assertNotIn("伊塔卡", json.dumps(start, ensure_ascii=False))
             self.do("dispatch")
             self.do("advance")

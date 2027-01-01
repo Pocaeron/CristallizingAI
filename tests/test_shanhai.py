@@ -29,7 +29,7 @@ class ScrollTest(TestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def arrive(self, late=False):
-        self.do("new --seed south --plain")
+        self.do("new --scenario shop --seed south --plain")
         if late:
             self.do("advance --days 17")
         self.do("dispatch shanhai")

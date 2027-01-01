@@ -45,7 +45,7 @@ class SeasonTest(TestCase):
         self.edit(change)
 
     def autumn(self, lease="renew"):
-        self.do("new --seed 8 --name 余温 --plain")
+        self.do("new --scenario shop --seed 8 --name 余温 --plain")
         if lease == "deed":
             self.fund(DEED)
         if lease:
@@ -64,7 +64,7 @@ class SeasonTest(TestCase):
         self.assertIn("先在秋季打烊", self.reject("spring"))
 
     def test_spring_carries_the_shop_over(self):
-        self.do("new --seed 8 --plain")
+        self.do("new --scenario shop --seed 8 --plain")
         self.do("buy G1")
         self.do("open G1")
         self.do("keep G1")
@@ -133,7 +133,7 @@ class SeasonTest(TestCase):
             with self.subTest(site=site):
                 self.save.unlink(missing_ok=True)
                 days, cost = ROUTES[site]
-                start = self.do("new --seed far")
+                start = self.do("new --scenario shop --seed far")
                 self.assertIn([site, SITES[site], days, cost], start["routes"])
                 gone = self.do("dispatch " + site)
                 self.assertEqual((gone["cash"], gone["return_day"]), (3000 - cost, 1 + days))
@@ -155,7 +155,7 @@ class SeasonTest(TestCase):
     # ---- 拆半与寄出 ----
 
     def pair(self):
-        self.do("new --seed 8 --name 余温 --plain")
+        self.do("new --scenario shop --seed 8 --name 余温 --plain")
         self.do("buy G1")
 
         def change(g):
@@ -184,7 +184,7 @@ class SeasonTest(TestCase):
         self.assertIn("另一半跟客人走了", self.do("card G1")["card"])
 
     def test_other_stones_do_not_split(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("buy G1")
         self.do("open G1")
         self.do("keep G1")
@@ -215,7 +215,7 @@ class SeasonTest(TestCase):
     # ---- 门外 ----
 
     def test_knock_waits_for_the_keeper_and_does_not_touch_the_desk(self):
-        self.do("new --seed far")
+        self.do("new --scenario shop --seed far")
         self.do("dispatch north")
         call = self.do("advance --days 28")
         self.assertEqual(call["pending"], "snow")
@@ -241,7 +241,7 @@ class SeasonTest(TestCase):
         self.assertEqual(self.do("status")["door"], ["辛苦了。"])
 
     def test_pauses_are_one_line_and_never_block(self):
-        self.do("new --seed 8")
+        self.do("new --scenario shop --seed 8")
         week = self.do("batch --days 7")
         self.assertEqual(week["notes"][-1], PAUSES["week"])
         self.assertIn("batch --days 7", week["actions"])
@@ -268,7 +268,7 @@ class SeasonTest(TestCase):
         unsure = calls.count(None) / len(calls)
         self.assertTrue(0.15 < unsure < 0.35, unsure)
         self.assertTrue(trade.iris_says("炭黑 · 薄皮 · 空响", None).endswith("拿不准。"))
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         self.do("hire Iris")
         text = render(self.do("status"))
         self.assertTrue(any(word in text for word in ("Iris 看好", "Iris 存疑", "Iris 拿不准")))
@@ -276,7 +276,7 @@ class SeasonTest(TestCase):
     # ---- 防剧透 ----
 
     def test_saves_are_sealed_by_default(self):
-        self.do("new --seed demo")
+        self.do("new --scenario shop --seed demo")
         raw = self.save.read_text(encoding="utf-8")
         self.assertTrue(raw.startswith(SEAL))
         for spoiler in ('"grade"', "seed", "demo", "stones"):
@@ -292,7 +292,7 @@ class SeasonTest(TestCase):
         self.assertIn("封条损坏", str(caught.exception))
 
     def test_plain_saves_and_old_saves_still_load(self):
-        self.do("new --seed demo --plain")
+        self.do("new --scenario shop --seed demo --plain")
         self.do("buy G1")
         g = json.loads(self.save.read_text(encoding="utf-8"))
         self.assertTrue(g["plain"])

@@ -2,10 +2,10 @@
 
 import re
 
-from . import crossings, egypt, shanhai, trade, voyage
+from . import crossings, egypt, enterprise, expeditions, shanhai, trade, voyage
 from .themes import heading
 from .field import (check_camp, draw, land, last_day, letter_day, letter_reply, local, pause, post,
-                    require, stamp, start_letter, term)
+                    require, season_name, stamp, start_letter, term)
 
 RENT = 240
 # 钱的去处。春租让店开到明年，房契让这条街上少一个房东。两样都只在本季结清。
@@ -81,6 +81,8 @@ def glimpse(g, k, s):
     if s["grade"] < ORDINARY_COUNT:
         lines = (detail,) + GLIMPSES[s["grade"]]
         detail = lines[draw(g, "glimpse", k).randrange(len(lines))]
+    if "fieldsite" in s:
+        face = expeditions.STATIONS[s["fieldsite"]].mineral + " · " + face
     return face, detail
 
 
@@ -109,6 +111,8 @@ def splittable(s):
 def rent(g):
     if g.get("lease") == "deed":
         return 0
+    if "campaign" in g:
+        return (240, 260, 280, 260)[term(g["day"]) % 4]
     return RAISED if term(g["day"]) else RENT
 
 
@@ -139,6 +143,8 @@ def back(g):
 
 def routes(g):
     """今天还赶得上、也付得起的航线。回程必须落在本季打烊之前。"""
+    if "campaign" in g:
+        return expeditions.routes(g)
     if g["trip"]:
         return []
     open_sites = [None] + [site for site in SITES if site not in g.get("visited", [])]
@@ -157,7 +163,7 @@ def parcel(g, k):
              f"№ {k} · {row['name']}", f"{row['origin']}  /  {row['skin']}", row["detail"]]
     if "words" in row:
         lines.append(f"寄语 · 「{row['words']}」")
-    lines.append(f"{stamp(g['day'])} 日寄出。没有标价。")
+    lines.append(f"{stamp(g['day'], g)} 日寄出。没有标价。")
     return lines
 
 
@@ -176,12 +182,15 @@ def new_game(seed, scenario, name=None):
     else:
         post(g, 3000, "开店本金")
         g["notes"].append("伦敦，雾巷。门铃响了。摊主把三枚结核搁在柜台上。Finn 在门外等船票钱。")
+    if scenario == "long":
+        g.update(scenario="shop", season=season_name(1))
+        expeditions.init(g)
     return g
 
 
-def lot(g, key, source):
+def lot(g, key, source, *, weights=None):
     rng = draw(g, "stone", key)
-    grade = rng.choices(range(6), weights={
+    grade = rng.choices(range(6), weights=weights or {
         "egypt": (12, 25, 41, 17, 5, 0),
         "shanhai": (12, 32, 38, 15, 3, 0),
         "north": (10, 25, 42, 21, 2, 0), "andes": (18, 22, 33, 22, 5, 0),
@@ -221,6 +230,8 @@ def item(g, k):
         other = g["stones"].get(twin(k))
         detail = "这一半托着一枚乳白小球。" + (ELSEWHERE[other["state"]] if other else "")
     row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
+    if "fieldsite" in s:
+        row["origin"] = expeditions.STATIONS[s["fieldsite"]].name
     if s["state"] not in ("raw", "sealed_sale"):
         row.update(name=face, detail=detail)
         if "finish" in s:
@@ -246,6 +257,12 @@ def item(g, k):
 
 
 def actions(g):
+    if "campaign" in g and g["phase"] == "closing":
+        return ["next", "close", "book", "journal"]
+    if g["phase"] == "end" and "campaign" in g:
+        return ["next"]
+    if g["pending"] == "survey":
+        return ["resolve survey --choice " + c for c in ("ABC" if g["cash"] >= 240 else "AB")]
     if g["phase"] == "end":
         ready = g["scenario"] == "shop" and term(g["day"]) == 0 and g.get("lease")
         return ["spring"] if ready else []
@@ -297,7 +314,10 @@ def actions(g):
                 cmds.append("split " + k)
         elif s["state"] == "sold" and not s.get("redeemed") and cash >= redeem_cost(g, k):
             cmds.append("redeem " + k)
-    if not g.get("lease") and cash >= SPRING_RENT and term(g["day"]) == 0:
+    if "campaign" in g:
+        cmds.extend(["map", "book", "crew", "plans"])
+        cmds.extend(enterprise.actions(g))
+    if "campaign" not in g and not g.get("lease") and cash >= SPRING_RENT and term(g["day"]) == 0:
         cmds.append("renew")
     if g.get("lease") != "deed" and cash >= deed_cost(g):
         cmds.append("deed")
@@ -319,6 +339,9 @@ def view(g):
     data = {k: g[k] for k in ("season", "day", "phase", "revision", "cash", "pending",
                               "camera", "notes")}
     data["name"] = g.get("name", DEFAULT_NAME)
+    if "campaign" in g:
+        data["campaign"] = True
+        data["lead"] = g["campaign"]["lead"]
     if g["scenario"] == "shop":
         data["day"] = local(g["day"])
     if g.get("unread"):
@@ -340,8 +363,12 @@ def view(g):
         if g["phase"] == "shop":
             data["rent_day"] = local(rent_day(g))
             data["rent"] = rent(g)
-            data["routes"] = [[site or "mist", SITES.get(site, "雾湾岛"), travel(site), fare(site)]
-                              for site in sorted(ROUTES, key=travel) if site not in g.get("visited", [])]
+            if "campaign" in g:
+                data["routes"] = [[k, s.name, s.days, expeditions.fare(g, k)]
+                                  for k, s in expeditions.STATIONS.items()]
+            else:
+                data["routes"] = [[site or "mist", SITES.get(site, "雾湾岛"), travel(site), fare(site)]
+                                  for site in sorted(ROUTES, key=travel) if site not in g.get("visited", [])]
             lots = market(g)
             data["market"] = {k: [s["price"], s["skin"]] for k, s in lots.items()}
             data["scouts"] = trade.appraisal(g, lots)
@@ -353,11 +380,17 @@ def view(g):
                 data["order"] = "本周两张委托待选 · board"
             if g["trip"]:
                 data["return_day"] = local(back(g))
-                data["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
+                data["destination"] = destination(g)
     if g["phase"] == "shop":
-        data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -fare(None)}
+        default_fare = expeditions.fare(g, "mist") if "campaign" in g else fare(None)
+        data["rates"] = {"work": enterprise.wage(g), "inspect": -40, "open": -20, "dispatch": -default_fare}
     data["actions"] = actions(g)
     return data
+
+
+def destination(g):
+    site = g["trip"].get("site")
+    return expeditions.STATIONS[site].name if "campaign" in g else SITES.get(site, "雾湾岛")
 
 
 def close(g):
@@ -397,6 +430,8 @@ def day_passes(g):
         letter_day(g)
         return
     stopped = trade.evening(g, FACES)
+    if "campaign" in g and g["day"] % 7 == 0:
+        enterprise.settle(g)
     if g["day"] % 7 == 0 and rent(g):
         post(g, -rent(g), "周租")
         g["notes"].append(f"房东来过了，收走周租 {rent(g)}。")
@@ -405,6 +440,12 @@ def day_passes(g):
         if g["cash"] < 0:
             g["notes"].append("这周的租欠下了。可以 work 整理旧标本，或者卖掉已开的石头。")
     if g["day"] == last_day(g["day"]):
+        if "campaign" in g:
+            g["phase"] = "closing"
+            g["journal"].append(f"{g['season']} · 季末结余 {g['cash']} 点。")
+            g["notes"].append(f"季末盘点。next 翻到{season_name(g['day'] + 1)}，库存、账款、考察簿都留下。也可 close 歇业。")
+            pause(g, "close")
+            return
         stock = any(s["state"] in ("raw", "open") for s in g["stones"].values())
         undecided = not g.get("lease") and g["cash"] >= SPRING_RENT and term(g["day"]) == 0
         buyable = g.get("lease") != "deed" and g["cash"] >= deed_cost(g)
@@ -421,6 +462,12 @@ def day_passes(g):
         return
     g["day"] += 1
     grew = crossings.sprout(g, CROSSING_OFFSET)
+    if "campaign" in g:
+        if g["trip"] and g["day"] >= back(g):
+            expeditions.arrive(g, lot, FACES)
+            return True
+        expeditions.camp(g)
+        return grew or stopped
     # 用「到了或过了」而不是「正好等于」。万一旧档已经错过那一天，下一个天亮也能接到人。
     if g["trip"] and g["day"] >= back(g):
         team = g["trip"]
@@ -486,7 +533,7 @@ def batch(g, days, budget):
     require(budget is None or (type(budget) is int and budget > 0), "采购预算必须为正整数。")
     require(not budget or trade.active(g, "Iris"), "委托采购前请先 hire Iris。")
     require(not due_today(g), "今天是交货日，请亲自决定。")
-    worked = 0
+    worked = income = 0
     for _ in range(days):
         day = g["day"]
         if budget:
@@ -502,7 +549,7 @@ def batch(g, days, budget):
                     g["notes"].append(f"Iris 已代购 {k}，原封留给店主。")
                 break
         trip = g["trip"]
-        post(g, 120, "整理旧标本")
+        income += enterprise.work(g)
         worked += 1
         stop = day_passes(g)
         if (stop or g["pending"] or g["phase"] != "shop" or g["cash"] < 0
@@ -512,7 +559,7 @@ def batch(g, days, budget):
             g["notes"].append("今天是交货日，留给店主安排。")
             break
     if worked:
-        g["notes"].insert(0, f"批量整理 {worked} 天，收入 {worked * 120} 点。")
+        g["notes"].insert(0, f"批量整理 {worked} 天，收入 {income} 点。")
 
 
 def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1,
@@ -529,6 +576,16 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         door.append([g["day"], text])
         g["unread"] = g.get("unread", 0) + 1
         return
+    if "campaign" in g and g["phase"] in ("closing", "end"):
+        require(cmd in actions(g), "季末请用 next 继续，或 close 歇业。")
+        if cmd == "close":
+            g["phase"] = "end"
+            g["notes"].append("钥匙挂在门后。想回来时用 next。")
+        else:
+            g["day"] += 1
+            g.update(phase="shop", season=season_name(g["day"]))
+            g["notes"].append(f"{g['season']} · 摊主换了新货。周租 {rent(g)}。map 看当季航线。")
+        return
     if cmd == "spring":
         require("spring" in actions(g), "开春要先在秋季打烊，并签下春租或买下铺面。")
         open_spring(g)
@@ -536,7 +593,10 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
     require(g["phase"] != "end", "这局已结束。用另一个 --save 开新局。")
     if cmd == "resolve":
         require(key and key == g["pending"], "待决事件编号不符。")
-        if key == "E18":
+        if key == "survey":
+            require("campaign" in g and not (sale or unlock or observe), "请按考察来电回信。")
+            expeditions.answer(g, choice)
+        elif key == "E18":
             letter_reply(g, choice, sale, unlock, observe)
         elif key in egypt.STAGES:
             require(not (sale or unlock or observe), "日舟只接受 --choice。")
@@ -563,14 +623,30 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
                               else "已回电 B。小艇今晚进潮沟，明天回船。")
             if choice == "B" and "voyage" not in g:
                 g["notes"].append("附言 · 老船长说，想让远处的船认得家，店里总得有件舍不得卖的东西。")
+        if "campaign" in g:
+            expeditions.invitation(g, key, choice)
         return
     require(not g["pending"], "请先回复电报。")
     require(not (sale or choice or observe), "仅 resolve 接受回电选项。")
+    if cmd in ("lead", "auction", "build", "exhibit", "next"):
+        require("campaign" in g and cmd != "next", "请检查当前模式和季末状态。")
+        if cmd == "lead":
+            expeditions.lead(g, key)
+        else:
+            enterprise.act(g, cmd, key, FACES)
+            day_passes(g)
+        return
+    if cmd == "dispatch" and "campaign" in g:
+        expeditions.launch(g, key)
+        day_passes(g)
+        return
     if cmd == "batch":
         batch(g, days, budget)
         return
     if cmd in trade.COMMANDS:
         trade.act(g, cmd, key, FACES, market(g), method=method, price=price, season=season)
+        if cmd in ("cut", "show"):
+            expeditions.record_action(g, key, cmd)
         if cmd == "cut":
             day_passes(g)
         return
@@ -633,7 +709,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         s.update(state="sent", sent=g["day"])
         g["notes"] += [f"你把 {key} 包好，写上门外那个人的名字。寄出去的东西不记账，也赎不回来。",
                        *lines, "把上面这几行抄给收件人，就算寄到了。"]
-        g["journal"].append(f"{stamp(g['day'])} · {key} 寄给了门外的人。")
+        g["journal"].append(f"{stamp(g['day'], g)} · {key} 寄给了门外的人。")
         return
     if cmd == "redeem":
         s = g["stones"][key]
@@ -662,8 +738,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         letter_day(g)
         return
     if cmd == "work":
-        post(g, 120, "整理旧标本")
-        g["notes"].append(CHORES[draw(g, "chore", g["day"]).randrange(len(CHORES))])
+        wage = enterprise.work(g)
+        line = CHORES[draw(g, "chore", g["day"]).randrange(len(CHORES))]
+        g["notes"].append(line.replace("120", str(wage)))
     elif cmd == "dispatch":
         post(g, -fare(key), f"Finn 与 Hazel {travel(key)} 日考察含往返")
         g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key, back=g["day"] + travel(key)))
@@ -677,6 +754,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"].append(f"{key} 进店了。" + ("Iris 的意见夹在包纸里。" if s["checked"] else "可请 Iris 鉴定，或直接开石。"))
     else:
         s = g["stones"][key]
+        if cmd in ("inspect", "sell", "keep"):
+            expeditions.record_action(g, key, cmd)
         if cmd == "sight":
             s["seen"] = True
             g["sight"] -= 1
@@ -689,6 +768,8 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         elif cmd == "open":
             post(g, -20, "开石 " + key)
             s["state"] = "open"
+            if "fieldsite" in s:
+                g["campaign"]["records"][s["fieldsite"]]["opened"] = True
             g["notes"].append(f"{key} · " + "　".join(glimpse(g, key, s)))
         else:
             if cmd == "sell":

@@ -1,0 +1,275 @@
+"""长线自然考察。站点归属、季节、当地线索与神话入口。"""
+from typing import NamedTuple
+
+from . import crossings, egypt, shanhai, voyage
+from .field import draw, local, post, require, stamp
+
+
+class Station(NamedTuple):
+    region: str
+    name: str
+    days: int
+    fee: int
+    best: str
+    mineral: str
+    life: str
+    report: str
+    find: str
+
+
+# 都是店主世界里的虚构采集点。普通观察与罕见发现分开入册。
+STATIONS = {
+    "mist": Station("mist", "雾湾岛", 3, 460, "秋", "蓝纹玉髓", "潮线蓝螺",
+                    "退潮时，蓝壳把沙子梳出两道辙。", "几千枚空壳嵌在崖上，偏西风一吹，整片石壁开始鸣唱。"),
+    "cape": Station("mist", "针锚岬", 4, 540, "冬", "磁铁矿", "风标燕鸥",
+                    "鸟群停在背风面，脚环上沾满黑砂。", "黑砂在潮头竖起一片细针，像一座刚冒出海面的松林。"),
+    "lagoon": Station("mist", "薄帆礁", 5, 630, "夏", "霰石", "帆鳍虾",
+                      "一只虾拖着一小片贝壳逆流而上。", "退去的海水露出一排石帆，每一面都朝着雾巷。"),
+    "north": Station("north", "白鸦峡湾", 5, 690, "冬", "冰洲石", "白颈渡鸦",
+                     "一只渡鸦埋下了镜头盖。另一只换了个地方，又埋了一遍。", "一整面透明方解石把岸上的人映成两支队伍。"),
+    "pine": Station("north", "针叶谷", 3, 440, "秋", "琥珀", "松针象甲",
+                    "虫子咬过的痕迹在树脂里隔年仍然看得见。", "树脂里有三代松针。最薄的一层留着翅脉。"),
+    "fjord": Station("north", "极昼滩", 6, 740, "夏", "拉长石", "雪线蛾",
+                     "白夜里，蛾群只扑向石头上那道蓝光。", "天光斜过去的一刻，整片碎石滩从脚下亮到了对岸。"),
+    "andes": Station("andes", "倒雨谷", 7, 830, "春", "自然银", "倒雨蜂鸟",
+                     "上升气流把雨滴送回了花里。", "洞壁的银枝和地面上那棵树的根一一相扣。"),
+    "salt": Station("andes", "镜盐盆地", 5, 590, "冬", "石盐", "镜羽水鸟",
+                    "盐壳上只留下半只脚印，另一半在镜面下。", "数百枚空心盐盒里各装着半滴雨水。"),
+    "terrace": Station("andes", "红阶田", 4, 510, "夏", "菱锰矿", "穗尾鼠",
+                       "红土里藏着一小把新谷，壳都剥得很干净。", "整层粉红的断面绕着一截炭化的谷穗长了出来。"),
+    "shanhai": Station("shanhai", "南山古道", 8, 910, "秋", "青玉", "白额小麂",
+                       "足迹在第十块界碑后分成了两行。", "石缝里找到一条被树根托到半空的旧栈道。"),
+    "creek": Station("shanhai", "流青溪", 4, 520, "春", "萤石", "青背溪蟹",
+                     "翻开一块石头，底下的蟹正抱着一枚小方晶。", "浅滩下的紫色方晶层层套叠，最里头封着一粒水。"),
+    "bamboo": Station("shanhai", "苦竹岭", 5, 620, "夏", "石英", "竹影狸",
+                      "竹叶擦过细脉时，林子里响起婴儿似的一声叫。", "断层把同一排竹根错开了一尺，裂缝里全是水晶。"),
+    "egypt": Station("egypt", "尼罗河西岸", 6, 740, "冬", "红玉髓", "砂舟甲虫",
+                     "甲虫推着一枚恰好和自己一样重的石子。", "河床上整片红玉髓都磨成了水滴，尖端朝上游。"),
+    "dune": Station("egypt", "风琴沙丘", 4, 490, "秋", "石膏", "耳廓沙狐",
+                    "沙狐循着地底的空响，在沙坡上停了三次。", "石膏花在沙丘背面开出一整座倒扣的花园。"),
+    "oasis": Station("egypt", "苇影泉", 5, 610, "春", "孔雀石", "绿翅蜻蜓",
+                     "蜻蜓在铜绿的浅水里蜕下了一件完整的衣裳。", "泉边一段枯芦苇，内壁已被细密的绿绒盖满。"),
+}
+
+REGIONS = {
+    "mist": ("雾湾群岛", "钟声隔水响了两遍。老船长问，有没有一件本地的石头，你舍不得卖？"),
+    "north": ("北境", "照片缺了一角。给这里的原石做一次鉴定，留一份关于它的记忆。"),
+    "andes": ("安第斯", "脚印通到一张旧价签下面。试着让这里的一件标本跟客人走。"),
+    "shanhai": ("南山", "包纸上多出一道墨线。把这一带的石头放进展柜，等人来认路。"),
+    "egypt": ("河谷", "有人在收支簿两面各画了半架秤。试试亲手加工这里的一件石头。"),
+}
+ENTRIES = {"wake": "mist", "snow": "north", "stairs": "andes", "scroll": "shanhai", "barque": "egypt"}
+LEADS = {
+    "Finn": (0, "熟悉航期，船费省 10%"),
+    "Hazel": (0, "随身带标尺，罕见发现率 +7 个百分点"),
+    "Evelyn": (900, "摄影师，深探也能留下当地观察"),
+    "Oliver": (1200, "后勤主管，深探空手时退船费的一半"),
+}
+
+
+def init(g):
+    g["campaign"] = dict(lead="Finn", crew={"Finn": 0, "Hazel": 0}, records={}, marks=[],
+                         stories=[], buildings=[], work=0)
+    g["notes"] += ["门后钉着一张旧地图。铅笔圈起十五个地方，圈里什么也没写。",
+                   "长线开张 · map 看船期，book 翻图鉴，crew 选领队，plans 看扩建。"]
+
+
+def fare(g, site):
+    c = g["campaign"]
+    lead = c["lead"]
+    discount = (10 if lead == "Finn" else 0) + min(10, c["crew"][lead])
+    return STATIONS[site].fee * (100 - discount) // 100
+
+
+def routes(g):
+    if g["trip"] or g["phase"] != "shop" or g["pending"]:
+        return []
+    return [k for k, s in STATIONS.items()
+            if local(g["day"]) + s.days <= 28 and fare(g, k) <= g["cash"]]
+
+
+def chart(g):
+    allowed = routes(g)
+    lines = ["考察簿 · ★ 当季  × 本日无法发船。dispatch 站名代码，同行者共用一台相机。"]
+    for k, s in STATIONS.items():
+        rec = g["campaign"]["records"].get(k, {})
+        sym = "★" if g["season"].endswith(s.best) else " "
+        lines.append(f"{sym}{' ' if k in allowed else '×'} {k} · {REGIONS[s.region][0]} / {s.name} "
+                     f"{s.days}天 {fare(g, k)}点 · {s.best}旺季 · 已访{rec.get('visits', 0)}次")
+    return lines + ["临行只付往返费用。中途有一次来电，额外支出由你决定。季末前必须回港。"]
+
+
+def crew(g):
+    c = g["campaign"]
+    lines = [f"领队 · {c['lead']}。每次返航，该领队下趟船费再省 1 个百分点，最多 10。"]
+    for name, (fee, perk) in LEADS.items():
+        status = f"带队 {c['crew'][name]} 次" if name in c["crew"] else f"签约 {fee} 点，长期"
+        lines.append(f"lead {name} · {status} · {perk}")
+    return lines
+
+
+def lead(g, name):
+    c = g["campaign"]
+    require(not g["trip"] and name in LEADS, "先等人回港，再从 crew 选领队。")
+    require(name != c["lead"], "已经由这位领队带队了。")
+    if name not in c["crew"]:
+        fee = LEADS[name][0]
+        require(g["cash"] >= fee, "签约费不足。")
+        post(g, -fee, name + " 签约")
+        c["crew"][name] = 0
+    c["lead"] = name
+    g["notes"].append(f"{name} 接过了考察簿。")
+
+
+def launch(g, site):
+    site = site or "mist"
+    require(site in routes(g), "这趟无法成行。请查 map，确认余额、相机和本季余日。")
+    s, fee = STATIONS[site], fare(g, site)
+    name = g["campaign"]["lead"]
+    post(g, -fee, f"{name} · {s.name} 往返")
+    g.update(camera="随队", trip=dict(site=site, launch=g["day"], back=g["day"] + s.days,
+                                  route=None, fee=fee, lead=name))
+    g["notes"].append(f"{name} 去了{s.name}，{local(g['trip']['back'])} 日回。照常开店，留意电报。")
+
+
+def camp(g):
+    t = g["trip"]
+    if not t or t["route"] or g["day"] != (t["launch"] + t["back"] + 1) // 2:
+        return
+    s = STATIONS[t["site"]]
+    g["pending"] = "survey"
+    g["notes"] += [f"{t['lead']} · {s.name}来电。{s.report}",
+                   "A 装一枚稳妥的原石回去。B 留下来观察，记入自然图鉴，可能空手。",
+                   "C 加付 240 深探，约四成空手，有机会带回罕见晶洞。" if g["cash"] >= 240 else "深探费 240，手头不够。"]
+
+
+def answer(g, choice):
+    require(choice in ("A", "B", "C"), "请选 A、B 或 C。")
+    if choice == "C":
+        require(g["cash"] >= 240, "深探费不足。")
+        post(g, -240, "深探补给")
+    g["trip"]["route"] = choice
+    g["pending"] = None
+    g["notes"].append("电报发出。船期不变。")
+
+
+def record_action(g, key, action):
+    s = g["stones"][key]
+    if "fieldsite" not in s:
+        return
+    c = g["campaign"]
+    region = STATIONS[s["fieldsite"]].region
+    if action == {"mist":"keep", "north":"inspect", "andes":"sell",
+                  "shanhai":"show", "egypt":"cut"}[region] and region not in c["marks"]:
+        c["marks"].append(region)
+        g["notes"].append("考察簿里两张薄纸拼在了一起。再去这一带看看吧。")
+
+
+def evidence(g, region):
+    c = g["campaign"]
+    records = [r for k, r in c["records"].items() if STATIONS[k].region == region]
+    photos = sum(bool(r.get("observed")) for r in records)
+    visits = sum(r["visits"] for r in records)
+    # 三趟，至少两站、一份观察；店内线索或三站完整观察均可。第三趟可直接触发。
+    ready = visits >= 3 and len(records) >= 2 and photos and (region in c["marks"] or photos == 3)
+    return visits, len(records), photos, bool(ready)
+
+
+def book(g):
+    c = g["campaign"]
+    rows = c["records"]
+    lines = [f"自然图鉴 · {len(rows)}/{len(STATIONS)} 站 · "
+             f"观察 {sum(bool(r.get('observed')) for r in rows.values())} · "
+             f"奇观 {sum(bool(r.get('wonder')) for r in rows.values())}"]
+    for region, (name, hint) in REGIONS.items():
+        visits, sites, photos, ready = evidence(g, region)
+        if not visits:
+            continue
+        lines.append(f"【{name}】共 {visits} 趟 · {sites} 站 · {photos} 份观察")
+        for k, r in rows.items():
+            s = STATIONS[k]
+            if s.region != region:
+                continue
+            lines.append(f"{s.name} ×{r['visits']} · 首访 {r['first']} · "
+                         + (s.mineral if r.get("opened") else "样本待开")
+                         + (f" · {s.life}。{s.report}" if r.get("observed") else ""))
+            if r.get("wonder"):
+                lines.append(f"  ★ {r['wonder']} · {s.find}")
+        if region in c["stories"]:
+            lines.append("那一页写完了。仍可复访，寻找未记录的景象。")
+        elif ready:
+            lines.append("纸上的路线已经连起来了。下趟带一枚原石回来。")
+        else:
+            lines.append(hint if region not in c["marks"] else "店里的那条线索已经记下了。")
+            lines.append("同一带至少三趟，走两处并留一次观察。也可把本地三站都观察一遍。")
+    return lines
+
+
+def arrive(g, make_lot, faces):
+    t, c = g["trip"], g["campaign"]
+    site, name, way = t["site"], t["lead"], t["route"]
+    s = STATIONS[site]
+    g.update(trip=None, camera="店内")
+    c["crew"][name] += 1
+    date = stamp(g["day"], g)
+    rec = c["records"].setdefault(site, dict(visits=0, first=date))
+    rec["visits"] += 1
+    rng = draw(g, "field/" + site, t["launch"])
+    peak = g["season"].endswith(s.best)
+    if way == "B" or (name == "Evelyn" and way == "C"):
+        rec["observed"] = True
+        g["notes"].append(f"底片显影 · {s.life}。{s.report}")
+    rare = (4 if way == "A" else 14) + 9 * peak + 7 * (name == "Hazel")
+    if rng.randrange(100) < rare and not rec.get("wonder"):
+        rec["wonder"] = date
+        g["notes"].append(f"首次发现 · {s.find}")
+        g["journal"].append(f"{date} · {s.name} · {s.find}")
+    empty = rng.randrange(100) < {"A": 0, "B": 30, "C": 42}[way]
+    if empty:
+        g["notes"].append(f"{name} 空手回来。船票泡软了，底片还能看。")
+        if name == "Oliver":
+            post(g, t["fee"] // 2, "Oliver 退回备用运输费")
+            g["notes"].append("Oliver 退回了一半船费。")
+    else:
+        k = "F" + str(g["day"])
+        weights = {"A": [9, 21, 43, 23, 4, 0], "B": [10, 27, 38, 21, 4, 0],
+                   "C": [6, 13, 24, 33, 20, 4]}[way]
+        # 先固定品级，再生成与品级相关的外皮提示。
+        stone = make_lot(g, k, "shore", weights=weights)
+        stone["fieldsite"] = site
+        g["stones"][k] = stone
+        g["notes"].append(f"{name} 从{s.name}带回 {k}。还没敲开。")
+    g["notes"].append("考察簿更新 · book")
+    region = s.region
+    if region in c["stories"]:
+        return
+    if not evidence(g, region)[-1] or empty:
+        g["notes"].append(REGIONS[region][1] if region not in c["marks"] else "簿页上还有空白，翻 book 看。")
+        return
+    if region == "mist":
+        # 另一路径可凭全区观察领航。没有私藏时不伪造锚点或额外结局。
+        anchor = next((f"{k} · {faces[x['grade']][0]}" for k, x in g["stones"].items()
+                       if x["state"] == "kept"), None)
+        voyage.offer(g, t["launch"], "B", anchor, invited=True)
+    elif region == "egypt":
+        egypt.arrive(g)
+    elif region == "shanhai":
+        shanhai.arrive(g)
+    else:
+        tag = next((f"她的柜台上放着 {k} 的旧价签。" for k, x in g["stones"].items()
+                    if x["state"] in ("sold", "sealed_sale")), "她的柜台上放着一枚褪色的旧价签。")
+        crossings.arrive(g, region, tag)
+
+
+def invitation(g, stage, choice):
+    region = ENTRIES.get(stage)
+    if not region:
+        return
+    if choice == "B":
+        g["campaign"]["stories"].append(region)
+    else:
+        if region == "mist":
+            g.pop("voyage", None)
+        elif region in g.get("visited", []):
+            g["visited"].remove(region)
+        g["notes"].append("这次先回店。以后在这片地方带回原石，还有机会。")
