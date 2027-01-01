@@ -1,6 +1,6 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
-from . import crossings, voyage
+from . import crossings, shanhai, voyage
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 FACES = (
@@ -15,17 +15,23 @@ ORDINARY_COUNT = len(FACES)
 FACES += voyage.RELICS
 CROSSING_OFFSET = len(FACES)
 FACES += crossings.RELICS
-SOURCES = {**crossings.SITES, **crossings.ORIGINS, "ithaca": voyage.PORT, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+SHANHAI_OFFSET = len(FACES)
+FACES += shanhai.RELICS
+SITES = {**crossings.SITES, "shanhai": shanhai.SITE}
+FIELDS = {**SITES, "market": "旧港集市", "shore": "雾湾岛海滩", "inlet": "潮沟", "chorus": "鸣潮壁"}
+SOURCES = {**FIELDS, **crossings.ORIGINS, "ithaca": voyage.PORT, "scroll": shanhai.ORIGIN}
 
 
 def valid_origin(source, grade):
     if grade < ORDINARY_COUNT:
-        return source in SOURCES and source not in ("ithaca", "mimir", "uku")
+        return source in FIELDS
     if grade < CROSSING_OFFSET:
         return source == "ithaca"
     if grade < CROSSING_OFFSET + len(crossings.NORTH):
         return source == "mimir"
-    return source == "uku" and grade < len(FACES)
+    if grade < SHANHAI_OFFSET:
+        return source == "uku"
+    return source == "scroll" and grade < len(FACES)
 
 
 def new_game(seed, scenario):
@@ -43,6 +49,7 @@ def new_game(seed, scenario):
 def lot(g, key, source):
     rng = draw(g, "stone", key)
     grade = rng.choices(range(6), weights={
+        "shanhai": (12, 32, 38, 15, 3, 0),
         "north": (10, 25, 42, 21, 2, 0), "andes": (18, 22, 33, 22, 5, 0),
         "market": (31, 34, 25, 9, 1, 0), "shore": (8, 17, 35, 32, 8, 0),
         "inlet": (0, 0, 15, 40, 45, 0), "chorus": (0, 0, 0, 0, 0, 1)
@@ -96,6 +103,8 @@ def actions(g):
                 for sale in sales if sale or choice != "C"]
     if g["phase"] == "spring":
         return ["epilogue"]
+    if g["pending"] in shanhai.STAGES:
+        return [f"resolve {g['pending']} --choice {c}" for c in shanhai.choices(g)]
     if g["pending"] in crossings.STAGES:
         return [f"resolve {g['pending']} --choice {c}" for c in crossings.choices(g)]
     if g["pending"] in voyage.STAGES:
@@ -109,7 +118,7 @@ def actions(g):
     cmds.append("work")
     if not g["trip"] and cash >= 1100 and g["day"] <= 25:
         cmds.append("dispatch")
-        cmds.extend("dispatch " + dest for dest in crossings.SITES if dest not in g.get("visited", []))
+        cmds.extend("dispatch " + dest for dest in SITES if dest not in g.get("visited", []))
     cmds += ["buy " + k for k, s in market(g).items() if cash >= s["price"]]
     for k, s in g["stones"].items():
         if s["state"] == "raw":
@@ -146,7 +155,7 @@ def view(g):
             data["market"] = {k: [s["price"], s["skin"]] for k, s in market(g).items()}
             if g["trip"]:
                 data["return_day"] = g["trip"]["launch"] + 3
-                data["destination"] = crossings.SITES.get(g["trip"].get("site"), "雾湾岛")
+                data["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
     if g["phase"] == "shop":
         data["rates"] = {"work": 120, "inspect": -40, "open": -20, "dispatch": -1100}
     data["actions"] = actions(g)
@@ -183,13 +192,16 @@ def day_passes(g):
         if site:
             source = site
             g.update(trip=None, camera="店内")
-            g["notes"].append("Finn 和 Hazel 从" + crossings.SITES[site] + "带回一枚结核。")
+            g["notes"].append("Finn 和 Hazel 从" + SITES[site] + "带回一枚结核。")
         else:
             source = land(g)
         if source:
             key = "F" + str(g["day"])
             g["stones"][key] = lot(g, key, source)
             g["notes"].append(f"{key} 已入库，等待开石。")
+        if site == "shanhai":
+            shanhai.arrive(g)
+            return grew
         if site:
             sale = next((f"她的柜台上放着 {k} 的旧价签。" for k, s in g["stones"].items()
                          if s["state"] in ("sold", "sealed_sale")), "她的柜台上放着一枚褪色的旧价签。")
@@ -209,6 +221,9 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         require(key and key == g["pending"], "待决事件编号不符。")
         if key == "E18":
             letter_reply(g, choice, sale, unlock, observe)
+        elif key in shanhai.STAGES:
+            require(not (sale or unlock or observe), "南山手卷只接受 --choice。")
+            shanhai.reply(g, choice, SHANHAI_OFFSET)
         elif key in crossings.STAGES:
             require(not (sale or unlock or observe), "本站电报只接受 --choice。")
             crossings.reply(g, choice, CROSSING_OFFSET)
@@ -254,7 +269,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
     elif cmd == "dispatch":
         post(g, -1100, "Finn 与 Hazel 三日短约含往返")
         g.update(camera="随队", trip=dict(launch=g["day"], route=None, site=key))
-        g["notes"].append("Finn 和 Hazel 启程前往" + crossings.SITES.get(key, "雾湾岛") + "。你可以继续经营。")
+        g["notes"].append("Finn 和 Hazel 启程前往" + SITES.get(key, "雾湾岛") + "。你可以继续经营。")
     elif cmd == "buy":
         s = market(g)[key]
         post(g, -s["price"], "买入 " + key)

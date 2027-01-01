@@ -9,11 +9,11 @@ import secrets
 import sys
 import tempfile
 
-from . import crossings, voyage
+from . import crossings, shanhai, voyage
 from .field import require
-from .shop import FACES, act, actions, item, new_game, valid_origin, view
+from .shop import FACES, SITES, act, actions, item, new_game, valid_origin, view
 
-READS = ("status", "actions", "ledger", "card")
+READS = ("atlas", "status", "actions", "ledger", "card")
 WRITES = ("sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close")
 
@@ -21,7 +21,7 @@ WRITES = ("sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatc
 def parser():
     p = argparse.ArgumentParser(description="奇珍事务所 · 输入 status 看柜台，actions 看可用命令。")
     p.add_argument("command", choices=("new",) + READS + WRITES)
-    p.add_argument("target", nargs="?", help="标本编号、电报编号或考察站 north / andes")
+    p.add_argument("target", nargs="?", help="标本编号、电报编号或考察站 north / andes / shanhai")
     p.add_argument("--save", type=Path, default=Path(".cristallizing/shop.save.json"))
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
@@ -76,6 +76,8 @@ def validate(g):
 
 
 def read(g, cmd, key):
+    if cmd == "atlas":
+        return shanhai.read(g)
     if cmd == "ledger":
         return {"ledger": g["ledger"], "cash": g["cash"]}
     if cmd == "actions":
@@ -90,7 +92,7 @@ def read(g, cmd, key):
 def run(args):
     cmd, key, path = args.command, args.target, args.save
     if cmd == "dispatch":
-        require(key is None or key in crossings.SITES, "未知考察站。")
+        require(key is None or key in SITES, "未知考察站。")
     else:
         require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
                 "请检查命令是否需要标本或事件编号。")
@@ -132,6 +134,8 @@ def run(args):
 
 
 def render(data):
+    if "atlas" in data:
+        return "\n".join(data["atlas"])
     if "card" in data:
         return data["card"]
     if "ledger" in data:
@@ -143,7 +147,7 @@ def render(data):
         lines += data["notes"]
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
-        if data["pending"] in voyage.STAGES + crossings.STAGES:
+        if data["pending"] in voyage.STAGES + crossings.STAGES + shanhai.STAGES:
             lines.append("回电  " + "  /  ".join(data["actions"]))
             return "\n".join(lines)
         if "market" in data:

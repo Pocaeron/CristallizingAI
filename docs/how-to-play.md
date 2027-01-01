@@ -31,6 +31,8 @@ python3 -m cristallizing card G1 --save first.save.json
 | `dispatch` | 1,100 点，1 天 | 签下 Finn 和 Hazel 的三天短约。第 25 天是最后出发日 |
 | `dispatch north` | 1,100 点，1 天 | 三日考察，前往北境白鸦峡湾，每季一次 |
 | `dispatch andes` | 1,100 点，1 天 | 三日考察，前往安第斯倒雨谷，每季一次 |
+| `dispatch shanhai` | 1,100 点，1 天 | 三日考察，前往中国南山古道，每季一次 |
+| `atlas` | 免费 | 展卷后，查看已走过的南山手卷。季末仍可翻阅 |
 | `resolve tide --choice A` | 原定费用已付 | 按电报选项回信。选 B 需再付 650 点 |
 | `advance --days 7` | 最多跳过 7 天 | 最长 28 天。遇到来电、归队、欠租或季末提前停下 |
 
@@ -45,6 +47,22 @@ python3 -m cristallizing card G1 --save first.save.json
 在营业季中用 `dispatch north` 或 `dispatch andes` 出发，然后输入 `advance --days 3`，或趁这几天继续经营。两地均在归队时收到一封可选来信，拒绝即结束该站本季的故事。每次回电前用 `status` 读现场提示，选项会根据上一步变化。
 
 旅途中遇到的新物件默认锁进私人抽屉。若有物件赋予额外动作，移出抽屉后能力会暂停，放回也不会重置已用次数。若柜台上出现收获日期，批量推进会在那一天停下。第 28 天带回的种子会立即结算。
+
+### 南山古道 · 第十一山
+
+> Hazel 把原石往桌上一搁。「老板，你看看外面那张包纸。我是不是多数了一座山？」
+
+从已有的营业季派队，或用下列命令单独开一个新档。后续回电请沿用同一存档路径。
+
+```sh
+python3 -m cristallizing new --save south.save.json
+python3 -m cristallizing dispatch shanhai --save south.save.json
+python3 -m cristallizing advance --days 3 --save south.save.json
+```
+
+先看动物的样子、声音和足迹，再读残卷旁注。线索都在现场。每局三页，沿途所见随种子和返程日期而变。错认了就留一条失迹记录，继续往前走。每次找到异兽都可以采样或写生。只有一只标本匣，再采一件会放回上一件。普通考察带回的结核另存。
+
+用 `atlas` 回看见闻。若获得卷中标本，用 `card H1` 读藏品卡。写生、失迹和采样记录不随标本转手而消失。
 
 ### 码头传闻
 
@@ -82,3 +100,5 @@ python3 -m cristallizing advance --days 3 --save letter.save.json
 白鸦峡湾以[《散文埃达》中奥丁在密米尔之井求取智慧的情节](https://faculty.washington.edu/balick/astro190/Guest_Lectures2019/2019.Gylfaginning%20Creation%2C%20Old%20Norse%20myth.pdf)为灵感。
 
 倒雨谷分别借用了两个意象。[秘鲁文化部关于克丘亚人的资料](https://bdpi.cultura.gob.pe/pueblos/quechuas)介绍了下方或内部的世界 Uku Pacha。[拉尔科博物馆的帕拉卡斯织幔展签](https://www.museolarco.org/en/exhibition/permanent-exhibition/masterpieces/paracas-mantle/)讲述了亡者象征性地化作种子。两份资料的文化背景不同。地下矿石店、前任店主、分水规则与幻想矿物都是本游戏原创。
+
+南山古道取材于[《山海经·南山经》首列山系](https://zh.wikisource.org/zh-hans/山海經/南山經)。五处山名、山中物产与异兽特征按原文改写。古籍记载此列从招摇到箕尾共十座山。第十一山、每条采样路线、异兽的动作与具体藏品都是游戏虚构。沿用古代物产名称不代表现代矿物鉴定结论。
