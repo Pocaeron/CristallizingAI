@@ -1,6 +1,7 @@
 """尼罗河夜航。石码、秤法和店主的故事均为游戏虚构。"""
 
 from .field import draw, require
+from .themes import heading
 
 SITE = "埃及 · 尼罗河西岸"
 ORIGIN = "日舟上的天平 · 幻想标本"
@@ -149,21 +150,28 @@ def papyrus(g, faces):
         return f"「{faces[stone['grade']][0]}」{where[stone['state']]}。"
 
     if "M1" in stones:
+        lines.append(heading("M1"))
         lines.append("伊塔卡 · 港口的钟只走了一分钟。" + specimen("M1"))
     elif "listened" in g.get("voyage", {}) and g["pending"] != "loom":
+        lines.append(heading("M1"))
         lines.append("伊塔卡 · 空船回港，两张薄薄的船票叠在一起。")
     if "N1" in stones:
+        lines.append(heading("N1"))
         lines.append("白鸦峡湾 · 倒着落的雪停在相纸上。" + specimen("N1"))
     if "U1" in stones:
+        lines.append(heading("U1"))
         lines.append("倒雨谷 · 地底的店还亮着灯。" + specimen("U1"))
     elif "due" in g.get("buried", {}):
+        lines.append(heading("U1"))
         lines.append("倒雨谷 · 柜台上有一粒还没睡醒的种子。")
     atlas = g.get("atlas", {})
     if "result" in atlas:
         memory = specimen("H1") if "H1" in stones else atlas.get("colophon", atlas["result"])
+        lines.append(heading("H1"))
         lines.append("南山古道 · " + memory)
     if "night_log" in g:
         log = g["night_log"]
+        lines.append(heading("E1"))
         lines += [f"尼罗河 · 秋 {log['day']} 日。秤上记着{'，再称时'.join(log['readings'])}。",
                   log["ending"] + specimen("E1")]
     if g["phase"] == "end":

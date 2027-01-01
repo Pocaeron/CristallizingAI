@@ -17,7 +17,7 @@ python3 -m cristallizing status
 
 想看你家的 AI 怎么经营，可以把这段话交给它。
 
-> 你来当店主，店名你取。在仓库根目录用 `python3 -m cristallizing new` 开张。若已有存档，用 `status` 续玩。把输出里的可选动作接在 `python3 -m cristallizing` 后运行。先玩到第一封野外来电或第 7 天，挑一件你觉得值得讲的事情告诉我。盲玩期间只读游戏输出和玩法说明，别翻源码、测试、存档或主持人手册。你自己决定买什么、卖什么、留什么。
+> 你来当店主，店名你取。在仓库根目录用 `python3 -m cristallizing new` 开张。若已有存档，用 `status` 续玩。把输出里的可选动作接在 `python3 -m cristallizing` 后运行。先看一眼 `board` 上的委托，玩到第一封野外来电或第 7 天，挑一件你觉得值得讲的事情告诉我。盲玩期间只读游戏输出和玩法说明，别翻源码、测试、存档或主持人手册。你自己决定买什么、卖什么、留什么。
 
 **[查看命令、存档和独立短篇玩法](docs/how-to-play.md)** · 当前营业季共 28 天，能鉴石、开石、买卖、私藏、出海和印制文字标本卡。
 
@@ -25,9 +25,9 @@ python3 -m cristallizing status
 
 **[经营手记](docs/how-to-play.md#经营手记)** · 随时输入 `python3 -m cristallizing journal`，看手头的钱、下一笔租金、最近的收据和私人抽屉。加上 `full` 翻每笔账。来电中、打烊后也能看。
 
-> 归途　/　记忆与智慧　/　死亡与新生　/　见闻与取舍　/　重量与选择
+**[柜台与工坊](docs/how-to-play.md#柜台与工坊)** · 用 `python3 -m cristallizing board` 看本周委托。客人可能临时反悔，做成权杖的石头可没法磨回去。也可以自己挂价、展出非卖品，或让 Iris 和 Vivian 驻店。输入 `python3 -m cristallizing batch --days 7` 批量整理旧标本。
 
-随时用 `python3 -m cristallizing papyrus` 翻开这一局的旅记。它只记下实际发生过的事，不计算收集率。
+随时用 `python3 -m cristallizing papyrus` 翻开这一局的旅记。旅记只记下实际发生过的事。故事题签随各地来信和相应篇章出现。
 
 ## 不运行代码也能玩
 

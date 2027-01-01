@@ -1,6 +1,7 @@
 """一季营业。无网络、系统时钟或外部模型调用。"""
 
-from . import crossings, egypt, shanhai, voyage
+from . import crossings, egypt, shanhai, trade, voyage
+from .themes import heading
 from .field import check_camp, draw, land, letter_day, letter_reply, post, require, start_letter
 
 RENT = 240
@@ -85,7 +86,7 @@ def sale_percent(g):
 
 
 def quote(g, s):
-    value = 110 if s["state"] == "raw" else FACES[s["grade"]][2]
+    value = 110 if s["state"] == "raw" else trade.value(s, FACES)
     return value * sale_percent(g) // 100
 
 
@@ -95,9 +96,16 @@ def item(g, k):
     row = dict(id=k, origin=SOURCES[s["source"]], skin=s["skin"], state=s["state"])
     if s["state"] not in ("raw", "sealed_sale"):
         row.update(name=face, detail=detail)
+        if "finish" in s:
+            row["finish"] = s["finish"]
+            row["detail"] += f"　后来做成{trade.STYLES[trade.style(s)]}，{s['finish']['result']}。"
+        if "ask" in s:
+            row["ask"] = s["ask"]
+        if g.get("display") == k:
+            row["display"] = True
         if "inscription" in s:
             row["detail"] += "　" + s["inscription"]
-        if s["state"] == "open" and g["phase"] in ("shop", "closing"):
+        if s["state"] == "open" and not s.get("ask") and g["phase"] in ("shop", "closing"):
             row["offer"] = quote(g, s)
     elif s.get("seen"):
         row["vision"] = face
@@ -132,6 +140,10 @@ def actions(g):
         return cmds + ["advance --days 3"]
     cash = g["cash"]
     cmds.append("work")
+    if g["phase"] == "shop":
+        cmds.append("board")
+        if not due_today(g):
+            cmds.append("batch --days 7")
     if not g["trip"] and cash >= 1100 and g["day"] <= 25:
         cmds.append("dispatch")
         cmds.extend("dispatch " + dest for dest in SITES if dest not in g.get("visited", []))
@@ -145,18 +157,28 @@ def actions(g):
                 cmds.append("inspect " + k)
             if cash >= 20:
                 cmds.append("open " + k)
-        elif s["state"] == "open":
+        elif s["state"] == "open" and not s.get("ask"):
             cmds.extend(["sell " + k, "keep " + k])
-        elif s["state"] == "kept":
+        elif s["state"] == "kept" and g.get("display") != k:
             cmds.append("release " + k + " --unlock")
     if g["phase"] == "closing":
-        return ["close"] + [c for c in cmds if c.startswith(("keep ", "release ", "sell "))]
+        hide = ["hide " + g["display"]] if g.get("display") else []
+        return ["close"] + hide + [c for c in cmds if c.startswith(("keep ", "release ", "sell "))]
     return cmds
+
+
+STORY = {stage: key for key, stages in (
+    ("M1", voyage.STAGES), ("N1", ("snow", "well", "rune", "dawn")),
+    ("U1", ("stairs", "water1", "water2", "harvest")),
+    ("H1", shanhai.STAGES), ("E1", egypt.STAGES)
+) for stage in stages}
 
 
 def view(g):
     data = {k: g[k] for k in ("season", "day", "phase", "revision", "cash", "pending",
                               "camera", "notes")}
+    if g["pending"] in STORY:
+        data["heading"] = heading(STORY[g["pending"]])
     if g["scenario"] == "letter":
         data["B17"] = g["pair"]
     else:
@@ -168,7 +190,15 @@ def view(g):
             data["seed_due"] = g["buried"]["due"]
         if g["phase"] == "shop":
             data["rent_day"] = rent_day(g)
-            data["market"] = {k: [s["price"], s["skin"]] for k, s in market(g).items()}
+            lots = market(g)
+            data["market"] = {k: [s["price"], s["skin"]] for k, s in lots.items()}
+            data["scouts"] = trade.appraisal(g, lots)
+            contract = trade.current(g)
+            if contract and contract["state"] == "接单":
+                o = trade.offers(g)[contract["id"]]
+                data["order"] = f"{contract['id']} · {o['name']} 等{trade.STYLES[o['style']]}，{o['due']} 日截止"
+            elif not contract:
+                data["order"] = "本周两张委托待选 · board"
             if g["trip"]:
                 data["return_day"] = g["trip"]["launch"] + 3
                 data["destination"] = SITES.get(g["trip"].get("site"), "雾湾岛")
@@ -188,6 +218,7 @@ def day_passes(g):
     if g["scenario"] == "letter":
         letter_day(g)
         return
+    stopped = trade.evening(g, FACES)
     if g["day"] % 7 == 0:
         post(g, -RENT, "周租")
         g["notes"].append(f"扣除周租 {RENT}。")
@@ -217,23 +248,64 @@ def day_passes(g):
             g["notes"].append(f"{key} 已入库，等待开石。")
         if site == "egypt":
             egypt.arrive(g)
-            return grew
+            return grew or stopped
         if site == "shanhai":
             shanhai.arrive(g)
-            return grew
+            return grew or stopped
         if site:
             sale = next((f"她的柜台上放着 {k} 的旧价签。" for k, s in g["stones"].items()
                          if s["state"] in ("sold", "sealed_sale")), "她的柜台上放着一枚褪色的旧价签。")
             crossings.arrive(g, site, sale)
-            return grew
+            return grew or stopped
         anchor = next((f"{k} · {FACES[s['grade']][0]}" for k, s in g["stones"].items()
                        if s["state"] == "kept"), None)
         voyage.offer(g, team["launch"], team["route"], anchor)
     check_camp(g)
-    return grew
+    return grew or stopped
 
 
-def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1):
+def due_today(g):
+    contract = trade.current(g)
+    return g["day"] % 7 == 0 and contract and contract["state"] == "接单"
+
+
+def batch(g, days, budget):
+    """日结工或一次明示授权的采购。每轮仍走普通的日末结算。"""
+    require(g["phase"] == "shop" and 1 <= days <= 28, "仅营业期间可批量经营 1 至 28 天。")
+    require(budget is None or (type(budget) is int and budget > 0), "采购预算必须为正整数。")
+    require(not budget or trade.active(g, "Iris"), "委托采购前请先 hire Iris。")
+    require(not due_today(g), "今天是交货日，请亲自决定。")
+    worked = 0
+    for _ in range(days):
+        day = g["day"]
+        if budget:
+            lots = market(g)
+            picks = [(lots[k]["price"], k) for k, good in trade.appraisal(g, lots).items()
+                     if good and "空响" in lots[k]["skin"]]
+            if picks:
+                price, k = min(picks)
+                if price > budget or price + RENT > g["cash"]:
+                    g["notes"].append(f"{k} 要 {price}，超预算或预留周租后不足，未买。")
+                else:
+                    act(g, "buy", k)
+                    g["notes"].append(f"Iris 已代购 {k}，原封留给店主。")
+                break
+        trip = g["trip"]
+        post(g, 120, "整理旧标本")
+        worked += 1
+        stop = day_passes(g)
+        if (stop or g["pending"] or g["phase"] != "shop" or g["cash"] < 0
+                or (trip and not g["trip"]) or day % 7 == 0):
+            break
+        if due_today(g):
+            g["notes"].append("今天是交货日，留给店主安排。")
+            break
+    if worked:
+        g["notes"].insert(0, f"批量整理 {worked} 天，收入 {worked * 120} 点。")
+
+
+def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None, days=1,
+        method=None, price=None, budget=None, season=False):
     """在调用者提供的工作副本上执行。失败由调用者丢弃副本。"""
     require(g["phase"] != "end", "这局已结束。用另一个 --save 开新局。")
     if cmd == "resolve":
@@ -266,6 +338,14 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         return
     require(not g["pending"], "请先回复电报。")
     require(not (sale or choice or observe), "仅 resolve 接受回电选项。")
+    if cmd == "batch":
+        batch(g, days, budget)
+        return
+    if cmd in trade.COMMANDS:
+        trade.act(g, cmd, key, FACES, market(g), method=method, price=price, season=season)
+        if cmd == "cut":
+            day_passes(g)
+        return
     if cmd == "advance":
         require(g["phase"] != "closing", "请先结清最后一批货或用 close 打烊。")
         require(not key and not unlock and 1 <= days <= 28, "推进范围为 1 至 28 天。")
@@ -273,10 +353,11 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         for _ in range(days):
             was_away = bool(g["trip"])
             grew = day_passes(g)
-            if (grew or g["phase"] in ("end", "spring", "closing") or g["pending"]
+            if (grew or due_today(g) or g["phase"] in ("end", "spring", "closing") or g["pending"]
                     or (was_away and not g["trip"]) or g["cash"] < 0):
                 break
         return
+    require(cmd != "board", "请用只读指令查看柜台。")
     name = cmd + (" " + key if key else "") + (" --unlock" if unlock else "")
     require(name in actions(g), "当前不能这样操作，请看 actions。私人藏品须先 release 编号 --unlock。")
     if cmd == "close":
@@ -294,9 +375,11 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
         g["notes"].append("Finn 和 Hazel 启程前往" + SITES.get(key, "雾湾岛") + "。你可以继续经营。")
     elif cmd == "buy":
         s = market(g)[key]
+        if trade.screened(g, key):
+            s.update(checked=True, hint=trade.opinion(g, key, s))
         post(g, -s["price"], "买入 " + key)
         g["stones"][key] = s
-        g["notes"].append(f"{key} 已收货。可请 Iris 鉴定，或直接开石。")
+        g["notes"].append(f"{key} 已收货。" + ("已附 Iris 意见。" if s["checked"] else "可请 Iris 鉴定，或直接开石。"))
     else:
         s = g["stones"][key]
         if cmd == "sight":
@@ -306,8 +389,7 @@ def act(g, cmd, key=None, *, choice=None, sale=None, unlock=False, observe=None,
             return
         if cmd == "inspect":
             post(g, -40, "Iris 鉴定 " + key)
-            probable = s["grade"] >= 2
-            s.update(checked=True, hint=probable == (draw(g, "iris", key).random() < .85))
+            s.update(checked=True, hint=trade.opinion(g, key, s))
             g["notes"].append("Iris · " + item(g, key)["Iris"])
         elif cmd == "open":
             post(g, -20, "开石 " + key)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from .themes import heading
 from .field import draw, require
 
 SITE = "中国 · 南山古道"
@@ -202,7 +203,7 @@ def reply(g, c, offset):
 def read(g):
     book = g.get("atlas")
     require(book, "尚未展开南山经残卷。")
-    lines = ["南山经 · 旧港店藏手卷"]
+    lines = [heading("H1"), "南山经 · 旧港店藏手卷"]
     for p in book["pages"]:
         e = BOOK[p["index"]]
         label = "失迹" if not p["found"] else "写生" if p["sketch"] else "采样"

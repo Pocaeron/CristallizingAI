@@ -9,12 +9,12 @@ import secrets
 import sys
 import tempfile
 
-from . import crossings, egypt, journal, shanhai, voyage
+from . import crossings, egypt, journal, shanhai, trade, voyage
 from .field import require
-from .shop import FACES, RENT, SITES, act, actions, item, new_game, valid_origin, view
+from .shop import FACES, RENT, SITES, act, actions, item, market, new_game, valid_origin, view
 
-READS = ("journal", "papyrus", "atlas", "status", "actions", "ledger", "card")
-WRITES = ("sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
+READS = ("board", "workshop", "journal", "papyrus", "atlas", "status", "actions", "ledger", "card")
+WRITES = trade.COMMANDS + ("batch", "sight", "buy", "open", "inspect", "keep", "release", "sell", "dispatch", "work",
           "advance", "resolve", "epilogue", "close")
 
 
@@ -26,7 +26,11 @@ def parser():
     p.add_argument("--json", action="store_true", help="输出机器可读的结果")
     p.add_argument("--seed", help="new 的世界种子，默认随机")
     p.add_argument("--scenario", choices=["shop", "letter"], help="new 可选一季营业或雾湾岛回电")
-    p.add_argument("--days", type=int, help="advance 最多推进天数")
+    p.add_argument("--days", type=int, help="advance 或 batch 最多推进天数")
+    p.add_argument("--season", action="store_true", help="首周 hire 可签至季末")
+    p.add_argument("--style", choices=trade.FEES, help="cut 加工方式")
+    p.add_argument("--price", type=int, help="list 寄售标价")
+    p.add_argument("--budget", type=int, help="batch 授权驻店 Iris 买一件的上限")
     p.add_argument("--choice", choices=["A", "B", "C"])
     p.add_argument("--sell", choices=["B17.left", "B17.pair"])
     p.add_argument("--unlock", action="store_true")
@@ -72,10 +76,23 @@ def validate(g):
         require(s["state"] in ("raw", "open", "sold", "sealed_sale", "kept") and 0 <= s["grade"] < len(FACES),
                 "标本状态有误。")
         require(valid_origin(s["source"], s["grade"]), "标本产地与编号不符。")
+        if "ask" in s:
+            require(s["state"] == "open" and isinstance(s["ask"], int) and 1 <= s["ask"] <= 99999,
+                    "挂牌状态有误。")
+        if "finish" in s:
+            require(s["state"] in ("open", "sold", "kept") and "price" in s
+                    and s["finish"]["style"] in trade.FEES and s["finish"]["value"] > 0, "加工记录有误。")
+    require(sum("ask" in s for s in g["stones"].values()) <= 1, "寄售位冲突。")
+    if g.get("display"):
+        require(g["stones"][g["display"]]["state"] == "kept", "展柜须为私藏。")
     return g
 
 
 def read(g, cmd, key):
+    if cmd == "board":
+        return trade.board(g, FACES, market(g))
+    if cmd == "workshop":
+        return trade.workshop(g, key, FACES)
     if cmd == "journal":
         return journal.read(g, full=key == "full")
     if cmd == "papyrus":
@@ -100,10 +117,14 @@ def run(args):
     elif cmd == "dispatch":
         require(key is None or key in SITES, "未知考察站。")
     else:
-        require(bool(key) == (cmd in ("buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
+        require(bool(key) == (cmd in trade.COMMANDS or cmd in ("workshop", "buy", "open", "inspect", "keep", "release", "sell", "card", "resolve", "sight")),
                 "请检查命令是否需要标本或事件编号。")
     require(cmd == "new" or (args.seed is None and args.scenario is None), "种子和剧本只用于 new。")
-    require(cmd == "advance" or args.days is None, "只有 advance 接受 --days。")
+    require(cmd in ("advance", "batch") or args.days is None, "只有 advance 和 batch 接受 --days。")
+    require((cmd == "cut") == (args.style is not None), "加工请用 cut 编号 --style polish、ball 或 wand。")
+    require((cmd == "list") == (args.price is not None), "挂牌请用 list 编号 --price 标价。")
+    require(cmd == "hire" or not args.season, "只有 hire 可签季约。")
+    require(cmd == "batch" or args.budget is None, "采购预算仅用于 batch。")
     require(cmd == "resolve" or not (args.choice or args.sell or args.observe), "回电参数仅供 resolve 使用。")
     require(not args.unlock or cmd in ("resolve", "release"), "请检查解锁命令。")
     require(cmd in WRITES or (args.request_id is None and args.revision is None), "只对局内变更使用版本或请求号。")
@@ -119,6 +140,12 @@ def run(args):
             g = validate(json.loads(previous))
             opts = dict(choice=args.choice, sale=args.sell, unlock=args.unlock,
                         observe=args.observe, days=args.days if args.days is not None else 1)
+            # 保持旧命令的收据签名兼容。
+            for field, v in (("method", args.style), ("price", args.price), ("budget", args.budget)):
+                if v is not None:
+                    opts[field] = v
+            if args.season:
+                opts["season"] = True
             signature = [cmd, key, opts]
             token = args.request_id
             if token is not None:
@@ -140,6 +167,8 @@ def run(args):
 
 
 def render(data):
+    if "board" in data or "cuts" in data:
+        return trade.render(data)
     if data.get("kind") == "business_journal":
         return journal.render(data)
     if "papyrus" in data:
@@ -154,6 +183,8 @@ def render(data):
     lines = []
     if "day" in data:
         lines.append(f"奇珍事务所  /  {data['season']} {data['day']} 日  ·  {data['cash']} 点  ·  v{data['revision']}")
+        if "heading" in data:
+            lines.append(data["heading"])
         lines += data["notes"]
         if "B17" in data:
             lines.append("B17 留存  " + ("/".join(data["B17"]) or "无"))
@@ -165,8 +196,12 @@ def render(data):
             lines.append("整理 +120  /  鉴定 −40  /  开石 −20  /  考察 −1100")
             if "return_day" in data:
                 lines.append(f"{data['destination']} · 预计 {data['return_day']} 日归队")
+            if "order" in data:
+                lines.append(data["order"])
             for key, (price, skin) in data["market"].items():
-                lines.append(f"集市  {key}  {price} 点  {skin}")
+                hint = data.get("scouts", {}).get(key)
+                opinion = "" if hint is None else (" · Iris 看好" if hint else " · Iris 存疑")
+                lines.append(f"集市  {key}  {price} 点  {skin}{opinion}")
         if "sight" in data:
             lines.append(f"透视剩余 {data['sight']} 次")
         if "seed_due" in data:
@@ -174,6 +209,12 @@ def render(data):
         for s in data.get("stock", []):
             label = s.get("name", s["skin"])
             extra = "透视 · " + s["vision"] if "vision" in s else s.get("Iris", "")
+            if "finish" in s:
+                extra += " " + trade.STYLES[s["finish"]["style"]] + " · " + s["finish"]["result"]
+            if "ask" in s:
+                extra += f" 挂牌 {s['ask']}"
+            if "display" in s:
+                extra += " 展柜非卖品"
             if "offer" in s:
                 extra += f"  报价 {s['offer']}"
             lines.append(f"店内  {s['id']}  {label}  {s['state']}  {extra}".rstrip())

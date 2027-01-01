@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from cristallizing.__main__ import parser, render, run
-from cristallizing.journal import THEMES
+from cristallizing.themes import TITLES
 from cristallizing.shop import FACES
 
 
@@ -30,8 +30,9 @@ class JournalTest(TestCase):
         for cmd in ("journal", "journal full --json"):
             p = self.do(cmd)
             self.assertEqual((p["pending"], p["return_day"], p["change"]), ("tide", 4, -1100))
-            self.assertEqual(render(p).splitlines()[1], "  /  ".join(THEMES))
-            self.assertEqual(len(p["themes"]), 5)
+            self.assertNotIn("themes", p)
+            for title in TITLES.values():
+                self.assertNotIn(title, render(p))
         with self.assertRaises(ValueError):
             self.do("journal G1")
         self.assertEqual(files, {f: f.read_bytes() for f in self.save.parent.iterdir()})
